@@ -1,4 +1,4 @@
-﻿import {expect,it,vi} from "vitest";
+import {expect,it,vi} from "vitest";
 import {createPlayer} from "./flute-synth";
 function parameter(){return {value:0,setValueAtTime:vi.fn(),linearRampToValueAtTime:vi.fn(),setTargetAtTime:vi.fn(),cancelScheduledValues:vi.fn()};}
 function node(){

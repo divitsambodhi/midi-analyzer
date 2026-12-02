@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { buildSchedule } from "../../utils/playback-schedule";
 import { createPlayer, type PlayerState } from "../../utils/flute-synth";
