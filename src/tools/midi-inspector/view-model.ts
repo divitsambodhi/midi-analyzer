@@ -1,11 +1,11 @@
 import type { MidiFile } from "./index";
 import { detectKey } from "../../utils/key-detection";
-import { keys } from "../../utils/keys";
+import { keys, pitchToName, resolveKey } from "../../utils/keys";
 import { extractNotes, trackNotes } from "../../utils/simple-notes";
-import { transpose } from "../../utils/transpose";
+import { naturalize, shiftOctaves, type Mode, type PitchGroup } from "../../utils/naturalize";
 
 export type NoteLayout = "continuous" | "multiline";
-export type PitchItem = number | readonly number[];
+
 
 export interface InspectorViewModelInput {
   parsed: MidiFile;
@@ -14,9 +14,8 @@ export interface InspectorViewModelInput {
   showOctave: boolean;
   layout: NoteLayout;
   manualSourceKey: string | null;
-  targetKey: string | null;
+  mode: Mode;
   octaveSteps: number;
-  allowCrossMode: boolean;
 }
 
 export interface DetectedKeySummary {
@@ -27,37 +26,6 @@ export interface DetectedKeySummary {
   lowConfidence: boolean;
   signatureChanged: boolean;
   alternatives: { key: string; score: number }[];
-}
-
-export interface RangeWarning {
-  index: number;
-  chordIndex?: number;
-  original: number;
-  pitch: number;
-}
-
-export interface InspectorViewModel {
-  originalNotes: {
-    text: string;
-    pitches: PitchItem[];
-  };
-  detectedKey: DetectedKeySummary | null;
-  effectiveSourceKey: string | null;
-  defaultTargetKey: string | null;
-  effectiveTargetKey: string | null;
-  transposed: {
-    text: string;
-    pitches: (number | number[])[];
-    label: string;
-    semitones: number;
-    warnings: RangeWarning[];
-  };
-  status: {
-    hasNotes: boolean;
-    isEmpty: boolean;
-    isDrumOnly: boolean;
-    fluteOutOfRangeCount: number;
-  };
 }
 
 export interface TrackSummary {
@@ -71,11 +39,10 @@ export interface TrackSummary {
   isDrumOnly: boolean;
 }
 
-export interface TransposeControlState {
+export interface SimplifyControlState {
   manualSourceKey: string | null;
-  targetKey: string | null;
+  mode: Mode;
   octaveSteps: number;
-  allowCrossMode: boolean;
 }
 
 export const FLUTE_MIN_PITCH = 60; // C4
@@ -89,19 +56,18 @@ export const MINOR_KEY_NAMES: readonly string[] = keys
   .filter((k) => k.mode === "minor")
   .map((k) => k.name);
 
-export function defaultTransposeControls(): TransposeControlState {
+export function defaultSimplifyControls(): SimplifyControlState {
   return {
     manualSourceKey: null,
-    targetKey: null,
+    mode: "smart",
     octaveSteps: 0,
-    allowCrossMode: false,
   };
 }
 
-export function resetForTrackChange(nextTrack: number): TransposeControlState & { selectedTrack: number } {
+export function resetForTrackChange(nextTrack: number): SimplifyControlState & { selectedTrack: number } {
   return {
     selectedTrack: nextTrack,
-    ...defaultTransposeControls(),
+    ...defaultSimplifyControls(),
   };
 }
 
@@ -141,7 +107,7 @@ function extractGroupSeparators(text: string): string[] {
   return seps;
 }
 
-function formatTransposedText(spelled: (string | string[])[], originalText: string): string {
+function formatSimplifiedText(spelled: (string | string[])[], originalText: string): string {
   const separators = extractGroupSeparators(originalText);
   return spelled.map((item, i) => (i ? separators[i - 1] : "") +
     (typeof item === "string" ? item : "[" + item.join(" ") + "]")).join("");
@@ -161,7 +127,7 @@ function countFluteOutOfRange(pitches: (number | number[])[]): number {
   return count;
 }
 
-export function buildInspectorViewModel(input: InspectorViewModelInput): InspectorViewModel {
+export function buildInspectorViewModel(input: InspectorViewModelInput) {
   const extracted = extractNotes(input.parsed, input.selectedTrack, {
     showOctave: input.showOctave,
     layout: input.layout,
@@ -172,7 +138,7 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
   const isEmpty = allTrackNotes.length === 0;
   const isDrumOnly = !hasNotes && allTrackNotes.length > 0;
 
-  const originalPitches: PitchItem[] = extracted.groups.map((group) =>
+  const originalPitches: PitchGroup[] = extracted.groups.map((group) =>
     group.length === 1 ? group[0].pitch : group.map((n) => n.pitch),
   );
 
@@ -181,52 +147,23 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
     : null;
 
   const effectiveSourceKey = input.manualSourceKey ?? detectedKey?.key ?? null;
-  const defaultTargetKey = effectiveSourceKey ? "C major" : null;
-  const effectiveTargetKey = input.targetKey ?? defaultTargetKey;
-
-  if (!hasNotes || !effectiveSourceKey || !effectiveTargetKey) {
-    return {
-      originalNotes: { text: extracted.text, pitches: originalPitches },
-      detectedKey,
-      effectiveSourceKey,
-      defaultTargetKey,
-      effectiveTargetKey,
-      transposed: { label: "", text: "", pitches: [], semitones: 0, warnings: [] },
-      status: {
-        hasNotes,
-        isEmpty,
-        isDrumOnly,
-        fluteOutOfRangeCount: 0,
-      },
-    };
+  const result = naturalize(originalPitches, {
+    mode: input.mode, key: effectiveSourceKey ? resolveKey(effectiveSourceKey) : undefined,
+  });
+  const shifted = shiftOctaves(result.pitches, input.octaveSteps);
+  const name = (p: number) => pitchToName(p, "sharps", input.showOctave, input.middleC);
+  const display = (p: number) => p < 0 || p > 127 ? "?" : name(p);
+  const spelled = shifted.pitches.map(group => typeof group === "number" ? display(group) : group.map(display));
+  const counts = new Map<string, number>();
+  for (const {from, to} of result.changes) {
+    const label = name(from) + " -> " + name(to);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-
-  const result = transpose(
-    originalPitches,
-    effectiveSourceKey,
-    effectiveTargetKey,
-    input.octaveSteps,
-    { allowCrossMode: input.allowCrossMode, middleC: input.middleC, showOctave: input.showOctave },
-  );
-
   return {
-    originalNotes: { text: extracted.text, pitches: originalPitches },
-    detectedKey,
-    effectiveSourceKey,
-    defaultTargetKey,
-    effectiveTargetKey,
-    transposed: {
-      label: result.label,
-      text: formatTransposedText(result.spelled, extracted.text),
-      pitches: result.pitches,
-      semitones: result.semitones,
-      warnings: result.warnings,
-    },
-    status: {
-      hasNotes,
-      isEmpty,
-      isDrumOnly,
-      fluteOutOfRangeCount: countFluteOutOfRange(result.pitches),
-    },
+    originalNotes: {text: extracted.text, pitches: originalPitches},
+    detectedKey, effectiveSourceKey,
+    simplified: {...result, ...shifted, text: formatSimplifiedText(spelled, extracted.text),
+      changeSummary: Array.from(counts, ([label, count]) => ({label, count}))},
+    status: {hasNotes, isEmpty, isDrumOnly, fluteOutOfRangeCount: countFluteOutOfRange(shifted.pitches)},
   };
 }

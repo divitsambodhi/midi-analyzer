@@ -2,14 +2,12 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { it, expect } from "vitest";
 import { parseMidi, noteName } from "../tools/midi-inspector";
-import { buildInspectorViewModel, defaultTransposeControls } from "../tools/midi-inspector/view-model";
+import { buildInspectorViewModel, defaultSimplifyControls } from "../tools/midi-inspector/view-model";
 import { detectKey } from "./key-detection";
-import { transpose } from "./transpose";
 import { extractNotes } from "./simple-notes";
-import { keys } from "./keys";
 
 const fixture = resolve(import.meta.dirname, "../../../../test midi/Time Flows Ever Onward-edited.mid");
-it.skipIf(!existsSync(fixture))("fits the selected Melody to C major and preserves the full original sequence", () => {
+it.skipIf(!existsSync(fixture))("simplifies each selected track and preserves the full original sequence", () => {
   const parsed = parseMidi(readFileSync(fixture));
   const selectedTrack = parsed.tracks.findIndex(t => t.name === "Melody");
   const detection = detectKey(parsed, selectedTrack);
@@ -19,24 +17,19 @@ it.skipIf(!existsSync(fixture))("fits the selected Melody to C major and preserv
   expect(raw).toHaveLength(101);
   expect(extractNotes(parsed, selectedTrack, {showOctave:false}).text).toBe(raw.join(" "));
   expect(["E minor","G major"]).toContain(detection.key);
-  const vm = buildInspectorViewModel({parsed, selectedTrack, ...defaultTransposeControls(), layout:"continuous", showOctave:true});
-  expect(vm.effectiveTargetKey).toBe("C major");
-  expect(vm.transposed.semitones).toBe(5);
-  expect(vm.transposed.text.split(" ").slice(0,12).join(" ")).toBe("A5 F5 G5 E5 F5 E5 A4 B4 C5 C5 D5 A4");
-  expect(vm.transposed.text).not.toMatch(/[#b]/);
-  const pitches = vm.originalNotes.pitches;
-  expect(transpose(pitches,"E minor","C major",0).pitches).toEqual(transpose(pitches,"G major","C major",0).pitches);
-  expect(vm.transposed.pitches.flat().every(p => [0,2,4,5,7,9,11].includes(p%12))).toBe(true);
-});
-it.each(keys)("fits $name to natural-note targets", key => {
-  const degrees = key.mode === "major" ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10];
-  const pitches = degrees.map(d => 60 + key.tonic + d);
-  for (const target of ["C major","A minor"]) {
-    expect(transpose(pitches,key.name,target,0).spelled.join(" ")).not.toMatch(/[#b]/);
+  for (const mode of ["smart","higher","lower"] as const) {
+    const settings = {...defaultSimplifyControls(), mode, layout:"continuous" as const, showOctave:false};
+    const melody = buildInspectorViewModel({parsed, selectedTrack, ...settings}).simplified;
+    const to = mode === "lower" ? 65 : 67;
+    expect(melody.total).toBe(101);
+    expect(melody.changedCount).toBe(3);
+    expect(melody.changes.map(c => [c.from,c.to])).toEqual(Array(3).fill([66,to]));
+    expect(melody.text).toBe(raw.map(n => n === "F#" ? (mode === "lower" ? "F" : "G") : n).join(" "));
+    if (mode === "smart") expect(melody.text.split(" ").slice(6,14).join(" ")).toBe("E G G G A E E B");
+    const accompaniment = buildInspectorViewModel({parsed, ...settings,
+      selectedTrack: parsed.tracks.findIndex(t => t.name === "Accompaniment")}).simplified;
+    expect(accompaniment.total).toBe(44);
+    expect(accompaniment.text).not.toMatch(/[#b]/);
+    expect(accompaniment.pitches.flat()).toHaveLength(44 - accompaniment.merges.length);
   }
-});
-it("retains the explicit exact tonic shift", () => {
-  const result = transpose([67],"E minor","C major",0,{allowCrossMode:true});
-  expect(result.semitones).toBe(-4);
-  expect(result.spelled).toEqual(["Eb4"]);
 });

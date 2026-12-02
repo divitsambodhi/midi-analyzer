@@ -3,7 +3,7 @@ import type { MidiEvent, MidiFile } from "./index";
 import * as keyDetection from "../../utils/key-detection";
 import {
   buildInspectorViewModel,
-  defaultTransposeControls,
+  defaultSimplifyControls,
   resetForTrackChange,
   summarizeTracks,
 } from "./view-model";
@@ -32,16 +32,6 @@ function makeMidi(tracksEvents: MidiEvent[][], endTick = 960): MidiFile {
   };
 }
 
-function deepFreeze<T>(obj: T): T {
-  if (obj && typeof obj === "object" && !Object.isFrozen(obj)) {
-    Object.freeze(obj);
-    for (const value of Object.values(obj as Record<string, unknown>)) {
-      deepFreeze(value);
-    }
-  }
-  return obj;
-}
-
 describe("view-model", () => {
   it("returns null detectedKey for an empty track (never claims C major)", () => {
     const parsed = makeMidi([[], [note(0, 62), off(96, 62)]]);
@@ -50,15 +40,14 @@ describe("view-model", () => {
       selectedTrack: 0,
       showOctave: true,
       layout: "continuous",
-      ...defaultTransposeControls(),
+      ...defaultSimplifyControls(),
     });
 
     expect(vm.detectedKey).toBeNull();
     expect(vm.effectiveSourceKey).toBeNull();
-    expect(vm.defaultTargetKey).toBeNull();
     expect(vm.status.isEmpty).toBe(true);
     expect(vm.status.hasNotes).toBe(false);
-    expect(vm.transposed.text).toBe("");
+    expect(vm.simplified.text).toBe("");
   });
 
   it("returns null detectedKey and marks drum-only tracks", () => {
@@ -68,7 +57,7 @@ describe("view-model", () => {
       selectedTrack: 0,
       showOctave: true,
       layout: "continuous",
-      ...defaultTransposeControls(),
+      ...defaultSimplifyControls(),
     });
     const tracks = summarizeTracks(parsed);
 
@@ -79,7 +68,7 @@ describe("view-model", () => {
     expect(tracks[0].drumNoteCount).toBe(1);
   });
 
-  it("calls detectKey with the selected track index and defaults target key by mode", () => {
+  it("calls detectKey with the selected track index for Smart mode", () => {
     const spy = vi.spyOn(keyDetection, "detectKey");
     try {
       const parsed = makeMidi([
@@ -98,35 +87,31 @@ describe("view-model", () => {
         selectedTrack: 1,
         showOctave: true,
         layout: "continuous",
-        ...defaultTransposeControls(),
+        ...defaultSimplifyControls(),
       });
 
       expect(spy).toHaveBeenCalledWith(parsed, 1);
       expect(vm.detectedKey).toMatchObject({ key: "D major", source: "metadata" });
-      expect(vm.defaultTargetKey).toBe("C major");
-      expect(vm.transposed.semitones).toBe(-2);
-      expect(vm.transposed.text).toBe("C4 D4");
+      expect(vm.simplified.text).toBe("D4 E4");
     } finally {
       spy.mockRestore();
     }
   });
 
-  it("resets manual key, target, octave steps, and cross-mode on track switch and reset", () => {
-    const reset = defaultTransposeControls();
+  it("resets manual key, octave steps, and simplification mode on track switch and reset", () => {
+    const reset = defaultSimplifyControls();
     expect(reset).toEqual({
       manualSourceKey: null,
-      targetKey: null,
+      mode: "smart",
       octaveSteps: 0,
-      allowCrossMode: false,
     });
 
     const switched = resetForTrackChange(2);
     expect(switched).toEqual({
       selectedTrack: 2,
       manualSourceKey: null,
-      targetKey: null,
+      mode: "smart",
       octaveSteps: 0,
-      allowCrossMode: false,
     });
   });
 
@@ -145,11 +130,10 @@ describe("view-model", () => {
       showOctave: true,
       layout: "continuous",
       manualSourceKey: null,
-      targetKey: "C major",
+      mode: "smart",
       octaveSteps: -1,
-      allowCrossMode: false,
     });
-    expect(down.transposed.text).toBe("C4 D4 E4 F4");
+    expect(down.simplified.text).toBe("C4 D4 E4 F4");
 
     const up = buildInspectorViewModel({
       parsed,
@@ -157,17 +141,16 @@ describe("view-model", () => {
       showOctave: true,
       layout: "continuous",
       manualSourceKey: null,
-      targetKey: "C major",
+      mode: "smart",
       octaveSteps: 1,
-      allowCrossMode: false,
     });
-    expect(up.transposed.text).toBe("C6 D6 E6 F6");
+    expect(up.simplified.text).toBe("C6 D6 E6 F6");
   });
 
   it("produces range warnings on overflow without emitting invalid note names", () => {
     const parsed = makeMidi([[
       { kind: "keySignature", delta: 0, tick: 0, sharpsFlats: 0, minor: false, key: "C major" },
-      note(0, 125), off(96, 125),
+      note(0, 127), off(96, 127),
       note(96, 60), off(192, 60),
     ]]);
 
@@ -177,56 +160,22 @@ describe("view-model", () => {
       showOctave: true,
       layout: "continuous",
       manualSourceKey: null,
-      targetKey: "F major",
-      octaveSteps: 0,
-      allowCrossMode: false,
+      mode: "smart",
+      octaveSteps: 1,
     });
 
-    expect(vm.transposed.warnings).toHaveLength(1);
-    expect(vm.transposed.warnings[0]).toMatchObject({ index: 0, original: 125, pitch: 130 });
-    expect(vm.transposed.text).toBe("? F4");
-    expect(vm.transposed.text).not.toMatch(/9|10/);
+    expect(vm.simplified.warnings).toHaveLength(1);
+    expect(vm.simplified.warnings[0]).toMatchObject({ index: 0, original: 127, pitch: 139 });
+    expect(vm.simplified.text).toBe("? C5");
+    expect(vm.simplified.text).not.toMatch(/9|10/);
   });
 
-  it("does not mutate frozen input data and fits cross-mode by default", () => {
-    const parsed = deepFreeze(
-      makeMidi([[
-        { kind: "keySignature", delta: 0, tick: 0, sharpsFlats: 0, minor: false, key: "C major" },
-        note(0, 60), note(2, 64), note(3, 67),
-        off(96, 60), off(96, 64), off(96, 67),
-      ]]),
-    );
-
-    const blocked = buildInspectorViewModel({
-      parsed,
-      selectedTrack: 0,
-      showOctave: true,
-      layout: "continuous",
-      manualSourceKey: null,
-      targetKey: "A minor",
-      octaveSteps: 0,
-      allowCrossMode: false,
-    });
-    expect(blocked.transposed.text).toBe("[C4 E4 G4]");
-
-    const allowed = buildInspectorViewModel({
-      parsed,
-      selectedTrack: 0,
-      showOctave: true,
-      layout: "continuous",
-      manualSourceKey: null,
-      targetKey: "A minor",
-      octaveSteps: 0,
-      allowCrossMode: true,
-    });
-    expect(allowed.transposed.text).toBe("[A3 C#4 E4]");
-  });
 });
 
 it.each([3,4])("uses middle C %i for both outputs", middleC => {
   const vm = buildInspectorViewModel({parsed:makeMidi([[note(0,60),off(96,60)]]), selectedTrack:0,
-    ...defaultTransposeControls(), manualSourceKey:"C major", middleC, showOctave:true, layout:"continuous"});
+    ...defaultSimplifyControls(), manualSourceKey:"C major", middleC, showOctave:true, layout:"continuous"});
   expect(vm.originalNotes.text).toBe("C"+middleC);
-  expect(vm.transposed.text).toBe("C"+middleC);
-  expect(vm.transposed.pitches).toEqual([60]);
+  expect(vm.simplified.text).toBe("C"+middleC);
+  expect(vm.simplified.pitches).toEqual([60]);
 });

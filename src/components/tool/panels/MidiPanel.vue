@@ -33,7 +33,7 @@ import {
 } from "@/tools/midi-inspector/index";
 import {
   buildInspectorViewModel,
-  defaultTransposeControls,
+  defaultSimplifyControls,
   MAJOR_KEY_NAMES,
   MINOR_KEY_NAMES,
   resetForTrackChange,
@@ -109,39 +109,30 @@ const fileError = ref<{ message: string; fix?: string } | null>(null);
 const middleC = ref("4");
 const selectedTrack = ref(0);
 
-/* MIDI Inspector+ (Simple Notes, Key, Transpose) ----------------- */
+/* MIDI Inspector+ (Simple Notes, Key, Simplify) ----------------- */
 
 const showSimpleNotes = ref(false);
 const showOctave = ref(true);
 const noteLayout = ref<NoteLayout>("multiline");
 const manualSourceKey = ref<string | null>(null);
-const targetKey = ref<string | null>(null);
+const simplifyMode = ref(defaultSimplifyControls().mode);
 const octaveSteps = ref(0);
-const allowCrossMode = ref(false);
-const showTransposed = ref(false);
 
 function applyControlDefaults() {
-  const defaults = defaultTransposeControls();
+  const defaults = defaultSimplifyControls();
   manualSourceKey.value = defaults.manualSourceKey;
-  targetKey.value = defaults.targetKey;
+  simplifyMode.value = defaults.mode;
   octaveSteps.value = defaults.octaveSteps;
-  allowCrossMode.value = defaults.allowCrossMode;
-  showTransposed.value = false;
 }
 
 function selectTrack(index: number) {
   const next = resetForTrackChange(index);
   selectedTrack.value = next.selectedTrack;
   manualSourceKey.value = next.manualSourceKey;
-  targetKey.value = next.targetKey;
+  simplifyMode.value = next.mode;
   octaveSteps.value = next.octaveSteps;
-  allowCrossMode.value = next.allowCrossMode;
-  showTransposed.value = false;
 }
 
-function resetTranspose() {
-  applyControlDefaults();
-}
 
 /** How many event rows to render before the list is cut off, to keep it snappy. */
 const MAX_EVENT_ROWS = 800;
@@ -236,17 +227,16 @@ const viewModel = computed(() => {
     showOctave: showOctave.value,
     layout: noteLayout.value,
     manualSourceKey: manualSourceKey.value,
-    targetKey: targetKey.value,
+    mode: simplifyMode.value,
     octaveSteps: octaveSteps.value,
-    allowCrossMode: allowCrossMode.value,
   });
 });
 
 
 function formatOctaveShiftLabel(steps: number): string {
-  if (steps === 0) return "0 octaves (0 st)";
+  if (steps === 0) return "0 octaves";
   const sign = steps > 0 ? "+" : "";
-  return `${sign}${steps} ${Math.abs(steps) === 1 ? "octave" : "octaves"} (${sign}${steps * 12} st)`;
+  return `${sign}${steps} ${Math.abs(steps) === 1 ? "octave" : "octaves"}`;
 }
 
 /** Turn a decoded event into one readable line. Presentation only; decoding is in logic. */
@@ -833,10 +823,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Simple Notes, Key Detection, and Transposition -->
+        <!-- Simple Notes, Key Detection, and Simplification -->
         <section
           v-if="showSimpleNotes && viewModel"
-          aria-label="Simple notes, key detection, and transposition"
+          aria-label="Simple notes, key detection, and simplification"
           class="flex flex-col gap-4 rounded-[14px] border bg-secondary/40 p-4"
         >
 
@@ -896,7 +886,7 @@ onUnmounted(() => {
             </p>
           </div>
 
-          <!-- Key & Transpose Grid -->
+          <!-- Key and simplification -->
           <div class="grid gap-4 lg:grid-cols-2">
             <!-- Key Panel -->
             <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
@@ -951,7 +941,7 @@ onUnmounted(() => {
 
               <div class="flex flex-col gap-1.5">
                 <label for="manual-source-key" class="text-xs font-medium text-muted-foreground">
-                  Manual source key override
+                  Manual key override (Smart mode only)
                 </label>
                 <select
                   id="manual-source-key"
@@ -975,43 +965,16 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <!-- Transpose Panel -->
             <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold">Transpose</h2>
-                <span class="text-xs text-muted-foreground">
-                  Source:
-                  <strong class="text-foreground">
-                    {{ viewModel.effectiveSourceKey ?? "Unknown" }}
-                  </strong>
-                </span>
-              </div>
-
-              <div class="flex flex-col gap-1.5">
-                <label for="target-key-select" class="text-xs font-medium text-muted-foreground">
-                  Target key
-                </label>
-                <select
-                  id="target-key-select"
-                  :value="viewModel.effectiveTargetKey ?? ''"
-                  :disabled="!viewModel.effectiveSourceKey"
-                  class="rounded-[8px] border bg-background px-2.5 py-1.5 text-xs outline-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring"
-                  @change="
-                    (e) => {
-                      const val = (e.target as HTMLSelectElement).value;
-                      targetKey = val || null;
-                    }
-                  "
-                >
-                  <optgroup label="Major">
-                    <option v-for="k in MAJOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
-                  </optgroup>
-                  <optgroup label="Minor">
-                    <option v-for="k in MINOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
-                  </optgroup>
+              <h2 class="text-sm font-semibold">Simplify to natural notes</h2>
+              <label class="flex items-center gap-2 text-xs">Mode
+                <select v-model="simplifyMode" class="rounded-lg border bg-background px-2 py-1">
+                  <option value="smart">Smart</option><option value="lower">Lower</option><option value="higher">Higher</option>
                 </select>
-              </div>
-
+              </label>
+              <p class="text-xs text-muted-foreground">{{ simplifyMode === "smart"
+                ? "Use the selected key, then nearby notes to choose a natural neighbour."
+                : simplifyMode === "lower" ? "Move accidentals down one semitone." : "Move accidentals up one semitone." }}</p>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-1" role="group" aria-label="Octave shift">
                   <button
@@ -1044,56 +1007,39 @@ onUnmounted(() => {
                 </span>
               </div>
 
-              <div class="flex flex-col gap-1">
-                <label class="flex cursor-pointer items-center gap-2 text-xs">
-                  <input
-                    v-model="allowCrossMode"
-                    type="checkbox"
-                    class="size-4 accent-primary"
-                  />
-                  <span>Shift tonic exactly (changes scale)</span>
-                </label>
-                <p v-if="allowCrossMode" class="text-[11px] text-amber-700 dark:text-amber-300">
-                  Cross-mode transposition enabled: intervals shift by tonic distance without
-                  changing scale quality.
-                </p>
-              </div>
-
               <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  :disabled="!viewModel.status.hasNotes"
-                  class="rounded-[8px] bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  @click="showTransposed = true"
-                >
-                  Transpose Notes
-                </button>
-                <CopyButton :text="viewModel.transposed.text" label="Copy Transposed Notes"
-                  :disabled="!showTransposed || !viewModel.transposed.text" />
+                <CopyButton :text="viewModel.simplified.text" label="Copy Simplified Notes"
+                  :disabled="!viewModel.simplified.text" />
                 <button
                   type="button"
                   class="rounded-[8px] border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  @click="resetTranspose"
+                  @click="applyControlDefaults"
                 >
                   Reset
                 </button>
               </div>
 
-              <div v-if="showTransposed" class="flex flex-col gap-2">
-                <template v-if="viewModel.transposed.text">
+              <div class="flex flex-col gap-2">
+                <template v-if="viewModel.simplified.text">
                   <div class="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{{ viewModel.transposed.label }}</span>
+                    <span>{{ viewModel.simplified.changedCount }} of {{ viewModel.simplified.total }} notes changed</span>
                   </div>
+                  <ul v-if="viewModel.simplified.changeSummary.length" aria-label="Changed notes" class="text-xs">
+                    <li v-for="item in viewModel.simplified.changeSummary" :key="item.label">* {{ item.label }} (x{{ item.count }})</li>
+                  </ul>
+                  <p v-if="viewModel.simplified.merges.length" class="text-xs">
+                    Duplicate chord notes merged: {{ viewModel.simplified.merges.length }}
+                  </p>
                   <pre
                     class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
-                  >{{ viewModel.transposed.text }}</pre>
+                  >{{ viewModel.simplified.text }}</pre>
 
                   <ul
-                    v-if="viewModel.transposed.warnings.length > 0"
+                    v-if="viewModel.simplified.warnings.length > 0"
                     class="flex flex-col gap-1 rounded-[8px] bg-destructive/10 px-3 py-2 text-xs text-destructive"
                   >
                     <li
-                      v-for="(w, wi) in viewModel.transposed.warnings"
+                      v-for="(w, wi) in viewModel.simplified.warnings"
                       :key="wi"
                     >
                       Range warning at note #{{ w.index + 1 }}: MIDI pitch {{ w.original }}
@@ -1112,6 +1058,7 @@ onUnmounted(() => {
                     outside standard concert flute range (C4–C7).
                   </p>
                 </template>
+                <p v-else>No notes</p>
               </div>
             </div>
           </div>

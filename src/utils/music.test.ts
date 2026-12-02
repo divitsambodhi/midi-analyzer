@@ -5,7 +5,7 @@ import { parseMidi, type MidiEvent, type MidiFile } from "../tools/midi-inspecto
 import { extractNotes } from "./simple-notes";
 import { detectKey, withManualKey } from "./key-detection";
 import * as estimator from "./key-estimator";
-import { transpose, pitchToName } from "./transpose";
+import { pitchToName } from "./keys";
 
 function file(events: MidiEvent[], endTick = 480): MidiFile {
   return { header: { format: 0, trackCount: 1, division: {kind: "ticksPerQuarter", ticksPerQuarter: 96} },
@@ -22,25 +22,6 @@ it("pairs releases by channel and pitch, keeps repeats, and groups from the firs
   expect(result.notes.map(n => n.durationTicks)).toEqual([9,4,6,2,360]);
   expect(extractNotes(midi,0,{includeDrums:true}).notes).toHaveLength(6);
   expect(extractNotes(midi,0,{showOctave:false,layout:"multiline",groupsPerLine:1}).text).toBe("[C E G]\nC\nC");
-});
-it("transposes the D major scale and maps D minor to A minor down five", () => {
-  expect(transpose([62,64,66,67,69,71,73,74],"D major","C major",0)).toMatchObject({
-    pitches:[60,62,64,65,67,69,71,72], semitones:-2});
-  expect(transpose([62],"D minor","A minor",0).semitones).toBe(-5);
-  expect(transpose([62],"D minor","A major",0).semitones).toBe(4);
-  expect(transpose([62],"D minor","A major",0,{allowCrossMode:true}).pitches).toEqual([57]);
-});
-it.each([[-1,"4"],[1,"6"]] as const)("shifts by %i octaves", (shift, oct) => {
-  expect(transpose([72,74,76,77],"C major","C major",shift).spelled).toEqual(["C","D","E","F"].map(n=>n+oct));
-});
-it("preserves frozen chord structure and repeats across independent calls", () => {
-  const original = Object.freeze([60,Object.freeze([64,67]),60]);
-  const run = () => transpose(original,"C major","D major",0);
-  expect(run().pitches).toEqual([62,[66,69],62]);
-  expect(run()).toEqual(run());
-});
-it.each([[125,"F major",130],[0,"B major",-1]] as const)("reports out-of-range pitch %i", (pitch,key,result) => {
-  expect(transpose([pitch],"C major",key,0)).toMatchObject({pitches:[result],warnings:[{index:0,pitch:result}]});
 });
 it("spells accidentals by signature", () => {
   expect([70,63,68].map(n=>pitchToName(n,"Ab major",false))).toEqual(["Bb","Eb","Ab"]);
