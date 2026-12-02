@@ -2,7 +2,7 @@
 import { pitchToName } from "./keys";
 
 interface Note { pitch: number; startTick: number; durationTicks: number; channel: number }
-interface Options { includeDrums?: boolean; showOctave?: boolean; layout?: "continuous" | "multiline"; groupsPerLine?: number }
+interface Options { middleC?: number; includeDrums?: boolean; showOctave?: boolean; layout?: "continuous" | "multiline"; groupsPerLine?: number }
 
 export function trackNotes(parsed: MidiFile, trackIndex: number, includeDrums = false) {
   const track = parsed.tracks[trackIndex];
@@ -53,7 +53,7 @@ export function extractNotes(parsed: MidiFile, trackIndex: number, opts: Options
     group.sort((a,b) => a.pitch - b.pitch);
     const names = group.map(n => {
       soundingUntil = Math.max(soundingUntil, n.startTick + n.durationTicks);
-      return pitchToName(n.pitch, "sharps", opts.showOctave);
+      return pitchToName(n.pitch, "sharps", opts.showOctave, opts.middleC);
     });
     const token = names.length === 1 ? names[0] : "[" + names.join(" ") + "]";
     return (index === 0 ? "" : wrap ? "\n" : " ") + token;

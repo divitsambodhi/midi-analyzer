@@ -52,9 +52,12 @@ const props = withDefaults(
 const emit = defineEmits<{ copied: []; failed: [unknown] }>();
 
 const copied = ref(false);
+const failed = ref(false);
 let timer = 0;
 
 async function copy() {
+  failed.value = false;
+  copied.value = false;
   let value: string;
   try {
     value = props.getText ? await props.getText() : (props.text ?? "");
@@ -66,15 +69,18 @@ async function copy() {
       description: "This tool could not build the text to copy. Try again.",
       variant: "error",
     });
+    failed.value = true;
     emit("failed", e);
     return;
   }
 
-  const ok = await copyText(value, props.toastTitle);
+  const ok = await copyText(value);
   if (!ok) {
+    failed.value = true;
     emit("failed", new Error("The browser blocked the clipboard write."));
     return;
   }
+  toast({title: props.toastTitle ?? "Copied", variant: "success"});
   copied.value = true;
   clearTimeout(timer);
   timer = window.setTimeout(() => (copied.value = false), 1500);
@@ -88,6 +94,7 @@ onUnmounted(() => clearTimeout(timer));
 
 <template>
   <Button
+    type="button"
     :variant="variant"
     :size="size"
     :disabled="disabled"
@@ -96,6 +103,7 @@ onUnmounted(() => clearTimeout(timer));
   >
     <Check v-if="copied" class="size-4" />
     <component :is="icon ?? Copy" v-else class="size-4" />
-    <span v-if="label">{{ copied ? "Copied" : label }}</span>
+    <span v-if="label">{{ label }}</span>
   </Button>
+  <span aria-live="polite" role="status" class="text-xs">{{ failed ? "Copy failed - select the text and press Ctrl+C" : copied ? "Copied" : "" }}</span>
 </template>

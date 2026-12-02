@@ -188,7 +188,7 @@ describe("view-model", () => {
     expect(vm.transposed.text).not.toMatch(/9|10/);
   });
 
-  it("does not mutate frozen input data and blocks cross-mode by default", () => {
+  it("does not mutate frozen input data and fits cross-mode by default", () => {
     const parsed = deepFreeze(
       makeMidi([[
         { kind: "keySignature", delta: 0, tick: 0, sharpsFlats: 0, minor: false, key: "C major" },
@@ -207,8 +207,7 @@ describe("view-model", () => {
       octaveSteps: 0,
       allowCrossMode: false,
     });
-    expect(blocked.status.crossModeBlocked).toBe(true);
-    expect(blocked.transposed.text).toBe("");
+    expect(blocked.transposed.text).toBe("[C4 E4 G4]");
 
     const allowed = buildInspectorViewModel({
       parsed,
@@ -220,7 +219,14 @@ describe("view-model", () => {
       octaveSteps: 0,
       allowCrossMode: true,
     });
-    expect(allowed.status.crossModeBlocked).toBe(false);
     expect(allowed.transposed.text).toBe("[A3 C#4 E4]");
   });
+});
+
+it.each([3,4])("uses middle C %i for both outputs", middleC => {
+  const vm = buildInspectorViewModel({parsed:makeMidi([[note(0,60),off(96,60)]]), selectedTrack:0,
+    ...defaultTransposeControls(), manualSourceKey:"C major", middleC, showOctave:true, layout:"continuous"});
+  expect(vm.originalNotes.text).toBe("C"+middleC);
+  expect(vm.transposed.text).toBe("C"+middleC);
+  expect(vm.transposed.pitches).toEqual([60]);
 });

@@ -31,12 +31,12 @@ export function relativeKey(name: string) {
 const sharpNames = "C C# D D# E F F# G G# A A# B".split(" ");
 const flatNames = "C Db D Eb E F Gb G Ab A Bb B".split(" ");
 
-export function pitchToName(pitch: number, keyOrPrefer = "sharps", showOctave = true) {
+export function pitchToName(pitch: number, keyOrPrefer = "sharps", showOctave = true, middleC = 4) {
   const key = keyOrPrefer === "sharps" || keyOrPrefer === "flats" ? undefined : resolveKey(keyOrPrefer);
   const pc = ((pitch % 12) + 12) % 12;
   const names = (key?.preferredAccidentals ?? keyOrPrefer) === "flats" ? flatNames : sharpNames;
   let name = names[pc];
-  let octave = Math.floor(pitch / 12) - 1;
+  let octave = Math.floor(pitch / 12) - 1 + (middleC - 4);
   const signature = key?.signature ?? 0;
   if (signature >= 6 && pc === 5) name = "E#";
   if (signature === 7 && pc === 0) { name = "B#"; octave--; }

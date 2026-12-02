@@ -119,8 +119,6 @@ const targetKey = ref<string | null>(null);
 const octaveSteps = ref(0);
 const allowCrossMode = ref(false);
 const showTransposed = ref(false);
-const copyStatus = ref("");
-let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 function applyControlDefaults() {
   const defaults = defaultTransposeControls();
@@ -143,42 +141,6 @@ function selectTrack(index: number) {
 
 function resetTranspose() {
   applyControlDefaults();
-}
-
-async function copyWithFallback(text: string) {
-  if (!text) return;
-  let copied = false;
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-    } catch {
-      copied = false;
-    }
-  }
-  if (!copied && typeof document !== "undefined") {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      copied = document.execCommand("copy");
-    } catch {
-      copied = false;
-    } finally {
-      document.body.removeChild(area);
-    }
-  }
-  if (copied) {
-    copyStatus.value = "Copied";
-    if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copyStatus.value = "";
-    }, 2000);
-  }
 }
 
 /** How many event rows to render before the list is cut off, to keep it snappy. */
@@ -270,6 +232,7 @@ const viewModel = computed(() => {
   return buildInspectorViewModel({
     parsed: file.value,
     selectedTrack: selectedTrack.value,
+    middleC: octave.value,
     showOctave: showOctave.value,
     layout: noteLayout.value,
     manualSourceKey: manualSourceKey.value,
@@ -279,10 +242,6 @@ const viewModel = computed(() => {
   });
 });
 
-function formatSemitonesLabel(semitones: number): string {
-  const sign = semitones > 0 ? "+" : "";
-  return `${sign}${semitones} ${Math.abs(semitones) === 1 ? "semitone" : "semitones"}`;
-}
 
 function formatOctaveShiftLabel(steps: number): string {
   if (steps === 0) return "0 octaves (0 st)";
@@ -638,7 +597,6 @@ async function onTogglePlayback(next: boolean) {
 /* cleanup --------------------------------------------------------- */
 
 onUnmounted(() => {
-  if (copyTimer) clearTimeout(copyTimer);
   if (frame !== null) cancelAnimationFrame(frame);
   const current = access.value;
   if (current) {
@@ -881,9 +839,6 @@ onUnmounted(() => {
           aria-label="Simple notes, key detection, and transposition"
           class="flex flex-col gap-4 rounded-[14px] border bg-secondary/40 p-4"
         >
-          <div class="sr-only" aria-live="polite" role="status">
-            {{ copyStatus }}
-          </div>
 
           <!-- Simple Notes Panel -->
           <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
@@ -923,20 +878,14 @@ onUnmounted(() => {
                   </label>
                 </fieldset>
 
-                <button
-                  type="button"
-                  :disabled="!viewModel.originalNotes.text"
-                  class="rounded-[8px] border bg-secondary px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  @click="copyWithFallback(viewModel.originalNotes.text)"
-                >
-                  Copy Notes
-                </button>
+                <CopyButton :text="viewModel.originalNotes.text" label="Copy Notes"
+                  :disabled="!viewModel.originalNotes.text" />
               </div>
             </div>
 
             <pre
               v-if="viewModel.originalNotes.text"
-              class="max-h-56 overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
+              class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
             >{{ viewModel.originalNotes.text }}</pre>
             <p v-else class="text-xs text-muted-foreground">
               {{
@@ -980,6 +929,9 @@ onUnmounted(() => {
                 >
                   Confidence: {{ viewModel.detectedKey.confidence.toFixed(2) }}
                 </div>
+                <p v-if="viewModel.detectedKey.alternatives.length" class="text-xs text-muted-foreground">
+                  Alternatives: {{ viewModel.detectedKey.alternatives.slice(0, 3).map(a => a.key + " (" + a.score.toFixed(2) + ")").join(", ") }}
+                </p>
                 <p
                   v-if="viewModel.detectedKey.lowConfidence"
                   class="rounded-[8px] bg-amber-500/15 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300"
@@ -1099,7 +1051,7 @@ onUnmounted(() => {
                     type="checkbox"
                     class="size-4 accent-primary"
                   />
-                  <span>Allow major/minor change</span>
+                  <span>Shift tonic exactly (changes scale)</span>
                 </label>
                 <p v-if="allowCrossMode" class="text-[11px] text-amber-700 dark:text-amber-300">
                   Cross-mode transposition enabled: intervals shift by tonic distance without
@@ -1116,14 +1068,8 @@ onUnmounted(() => {
                 >
                   Transpose Notes
                 </button>
-                <button
-                  type="button"
-                  :disabled="!showTransposed || !viewModel.transposed.text"
-                  class="rounded-[8px] border bg-secondary px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  @click="copyWithFallback(viewModel.transposed.text)"
-                >
-                  Copy Transposed Notes
-                </button>
+                <CopyButton :text="viewModel.transposed.text" label="Copy Transposed Notes"
+                  :disabled="!showTransposed || !viewModel.transposed.text" />
                 <button
                   type="button"
                   class="rounded-[8px] border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -1134,22 +1080,12 @@ onUnmounted(() => {
               </div>
 
               <div v-if="showTransposed" class="flex flex-col gap-2">
-                <p
-                  v-if="viewModel.status.crossModeBlocked"
-                  class="rounded-[8px] bg-amber-500/15 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
-                >
-                  Cross-mode transposition (major ↔ minor) is blocked by default. Check
-                  "Allow major/minor change" to proceed.
-                </p>
-                <template v-else-if="viewModel.transposed.text">
+                <template v-if="viewModel.transposed.text">
                   <div class="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Transposed ({{ viewModel.effectiveTargetKey }})</span>
-                    <span class="font-mono tabular-nums">
-                      {{ formatSemitonesLabel(viewModel.transposed.semitones) }}
-                    </span>
+                    <span>{{ viewModel.transposed.label }}</span>
                   </div>
                   <pre
-                    class="max-h-56 overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
+                    class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
                   >{{ viewModel.transposed.text }}</pre>
 
                   <ul

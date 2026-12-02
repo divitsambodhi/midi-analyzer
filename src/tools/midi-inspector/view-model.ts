@@ -1,6 +1,6 @@
 import type { MidiFile } from "./index";
-import { detectKey, withManualKey } from "../../utils/key-detection";
-import { keys, pitchToName, resolveKey } from "../../utils/keys";
+import { detectKey } from "../../utils/key-detection";
+import { keys } from "../../utils/keys";
 import { extractNotes, trackNotes } from "../../utils/simple-notes";
 import { transpose } from "../../utils/transpose";
 
@@ -10,6 +10,7 @@ export type PitchItem = number | readonly number[];
 export interface InspectorViewModelInput {
   parsed: MidiFile;
   selectedTrack: number;
+  middleC?: number;
   showOctave: boolean;
   layout: NoteLayout;
   manualSourceKey: string | null;
@@ -47,6 +48,7 @@ export interface InspectorViewModel {
   transposed: {
     text: string;
     pitches: (number | number[])[];
+    label: string;
     semitones: number;
     warnings: RangeWarning[];
   };
@@ -54,7 +56,6 @@ export interface InspectorViewModel {
     hasNotes: boolean;
     isEmpty: boolean;
     isDrumOnly: boolean;
-    crossModeBlocked: boolean;
     fluteOutOfRangeCount: number;
   };
 }
@@ -104,10 +105,6 @@ export function resetForTrackChange(nextTrack: number): TransposeControlState & 
   };
 }
 
-export function defaultTargetKeyFor(sourceKey: string): string {
-  return resolveKey(sourceKey).mode === "major" ? "C major" : "A minor";
-}
-
 export function summarizeTracks(parsed: MidiFile): TrackSummary[] {
   return parsed.tracks.map((track, index) => {
     const melodic = trackNotes(parsed, index, false);
@@ -144,28 +141,10 @@ function extractGroupSeparators(text: string): string[] {
   return seps;
 }
 
-function formatPitchSafe(pitch: number, targetKey: string, showOctave: boolean): string {
-  if (pitch < 0 || pitch > 127) return "?";
-  return pitchToName(pitch, targetKey, showOctave);
-}
-
-function formatTransposedText(
-  pitches: (number | number[])[],
-  targetKey: string,
-  showOctave: boolean,
-  originalText: string,
-): string {
-  if (pitches.length === 0) return "";
-  const seps = extractGroupSeparators(originalText);
-  return pitches
-    .map((item, i) => {
-      const token =
-        typeof item === "number"
-          ? formatPitchSafe(item, targetKey, showOctave)
-          : `[${item.map((p) => formatPitchSafe(p, targetKey, showOctave)).join(" ")}]`;
-      return i === 0 ? token : `${seps[i - 1] ?? " "}${token}`;
-    })
-    .join("");
+function formatTransposedText(spelled: (string | string[])[], originalText: string): string {
+  const separators = extractGroupSeparators(originalText);
+  return spelled.map((item, i) => (i ? separators[i - 1] : "") +
+    (typeof item === "string" ? item : "[" + item.join(" ") + "]")).join("");
 }
 
 function countFluteOutOfRange(pitches: (number | number[])[]): number {
@@ -186,6 +165,7 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
   const extracted = extractNotes(input.parsed, input.selectedTrack, {
     showOctave: input.showOctave,
     layout: input.layout,
+    middleC: input.middleC,
   });
   const allTrackNotes = trackNotes(input.parsed, input.selectedTrack, true);
   const hasNotes = extracted.notes.length > 0;
@@ -197,13 +177,11 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
   );
 
   const detectedKey: DetectedKeySummary | null = hasNotes
-    ? input.manualSourceKey
-      ? withManualKey(input.manualSourceKey)
-      : detectKey(input.parsed, input.selectedTrack)
+    ? detectKey(input.parsed, input.selectedTrack)
     : null;
 
   const effectiveSourceKey = input.manualSourceKey ?? detectedKey?.key ?? null;
-  const defaultTargetKey = effectiveSourceKey ? defaultTargetKeyFor(effectiveSourceKey) : null;
+  const defaultTargetKey = effectiveSourceKey ? "C major" : null;
   const effectiveTargetKey = input.targetKey ?? defaultTargetKey;
 
   if (!hasNotes || !effectiveSourceKey || !effectiveTargetKey) {
@@ -213,34 +191,11 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
       effectiveSourceKey,
       defaultTargetKey,
       effectiveTargetKey,
-      transposed: { text: "", pitches: [], semitones: 0, warnings: [] },
+      transposed: { label: "", text: "", pitches: [], semitones: 0, warnings: [] },
       status: {
         hasNotes,
         isEmpty,
         isDrumOnly,
-        crossModeBlocked: false,
-        fluteOutOfRangeCount: 0,
-      },
-    };
-  }
-
-  const srcMode = resolveKey(effectiveSourceKey).mode;
-  const tgtMode = resolveKey(effectiveTargetKey).mode;
-  const crossModeBlocked = srcMode !== tgtMode && !input.allowCrossMode;
-
-  if (crossModeBlocked) {
-    return {
-      originalNotes: { text: extracted.text, pitches: originalPitches },
-      detectedKey,
-      effectiveSourceKey,
-      defaultTargetKey,
-      effectiveTargetKey,
-      transposed: { text: "", pitches: [], semitones: 0, warnings: [] },
-      status: {
-        hasNotes,
-        isEmpty,
-        isDrumOnly,
-        crossModeBlocked: true,
         fluteOutOfRangeCount: 0,
       },
     };
@@ -251,7 +206,7 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
     effectiveSourceKey,
     effectiveTargetKey,
     input.octaveSteps,
-    { allowCrossMode: input.allowCrossMode },
+    { allowCrossMode: input.allowCrossMode, middleC: input.middleC, showOctave: input.showOctave },
   );
 
   return {
@@ -261,12 +216,8 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
     defaultTargetKey,
     effectiveTargetKey,
     transposed: {
-      text: formatTransposedText(
-        result.pitches,
-        effectiveTargetKey,
-        input.showOctave,
-        extracted.text,
-      ),
+      label: result.label,
+      text: formatTransposedText(result.spelled, extracted.text),
       pitches: result.pitches,
       semitones: result.semitones,
       warnings: result.warnings,
@@ -275,7 +226,6 @@ export function buildInspectorViewModel(input: InspectorViewModelInput): Inspect
       hasNotes,
       isEmpty,
       isDrumOnly,
-      crossModeBlocked: false,
       fluteOutOfRangeCount: countFluteOutOfRange(result.pitches),
     },
   };

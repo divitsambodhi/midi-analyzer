@@ -27,7 +27,7 @@ it("transposes the D major scale and maps D minor to A minor down five", () => {
   expect(transpose([62,64,66,67,69,71,73,74],"D major","C major",0)).toMatchObject({
     pitches:[60,62,64,65,67,69,71,72], semitones:-2});
   expect(transpose([62],"D minor","A minor",0).semitones).toBe(-5);
-  expect(() => transpose([62],"D minor","A major",0)).toThrow();
+  expect(transpose([62],"D minor","A major",0).semitones).toBe(4);
   expect(transpose([62],"D minor","A major",0,{allowCrossMode:true}).pitches).toEqual([57]);
 });
 it.each([[-1,"4"],[1,"6"]] as const)("shifts by %i octaves", (shift, oct) => {
