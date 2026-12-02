@@ -160,6 +160,7 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return {
+    groups: extracted.groups,
     originalNotes: {text: extracted.text, pitches: originalPitches},
     detectedKey, effectiveSourceKey,
     simplified: {...result, ...shifted, text: formatSimplifiedText(spelled, extracted.text),

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import FlutePlayer from "../FlutePlayer.vue";
+import PlayableNotes from "../PlayableNotes.vue";
+import { watch, nextTick, computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { CircleAlert, FileMusic, Music4, Radio, Trash2, X } from "@lucide/vue";
 import type { ToolMeta } from "@/tools/types";
 import { ToolError } from "@/tools/types";
@@ -118,7 +120,19 @@ const manualSourceKey = ref<string | null>(null);
 const simplifyMode = ref(defaultSimplifyControls().mode);
 const octaveSteps = ref(0);
 
+const flute = ref<InstanceType<typeof FlutePlayer>>();
+const playSource = ref<"simplified"|"originalNotes">("simplified");
+const playingGroup = ref<number|null>(null);
+const fileVersion = ref(0);
+watch(file,()=>{fileVersion.value++;playingGroup.value=null;},{flush:"sync"});
+watch([selectedTrack,manualSourceKey,simplifyMode,octaveSteps],()=>flute.value?.stop(),{flush:"sync"});
+async function playNote(source:typeof playSource.value,index:number){
+  playSource.value=source;
+  await nextTick();
+  await flute.value?.play(index);
+}
 function applyControlDefaults() {
+  flute.value?.stop();
   const defaults = defaultSimplifyControls();
   manualSourceKey.value = defaults.manualSourceKey;
   simplifyMode.value = defaults.mode;
@@ -218,6 +232,8 @@ const summary = computed(() => {
 const tracks = computed(() => file.value?.tracks ?? []);
 const activeTrack = computed(() => tracks.value[selectedTrack.value] ?? null);
 const trackSummaries = computed(() => (file.value ? summarizeTracks(file.value) : []));
+const playTempos = computed(()=>file.value ? tempoMap(file.value.header.format===2
+  ? {...file.value, tracks:[file.value.tracks[selectedTrack.value]]} : file.value) : []);
 const viewModel = computed(() => {
   if (!file.value) return null;
   return buildInspectorViewModel({
@@ -873,10 +889,10 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <pre
+            <PlayableNotes :text="viewModel.originalNotes.text" :active="playSource==='originalNotes'?playingGroup:null" @seek="i=>playNote('originalNotes',i)"
               v-if="viewModel.originalNotes.text"
               class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
-            >{{ viewModel.originalNotes.text }}</pre>
+            />
             <p v-else class="text-xs text-muted-foreground">
               {{
                 viewModel.status.isDrumOnly
@@ -886,6 +902,8 @@ onUnmounted(() => {
             </p>
           </div>
 
+          <FlutePlayer v-if="file" ref="flute" :key="fileVersion" v-model="playSource" :model="viewModel"
+            :division="file.header.division" :tempos="playTempos" @group="i=>playingGroup=i" />
           <!-- Key and simplification -->
           <div class="grid gap-4 lg:grid-cols-2">
             <!-- Key Panel -->
@@ -1030,9 +1048,9 @@ onUnmounted(() => {
                   <p v-if="viewModel.simplified.merges.length" class="text-xs">
                     Duplicate chord notes merged: {{ viewModel.simplified.merges.length }}
                   </p>
-                  <pre
+                  <PlayableNotes :text="viewModel.simplified.text" :active="playSource==='simplified'?playingGroup:null" @seek="i=>playNote('simplified',i)"
                     class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
-                  >{{ viewModel.simplified.text }}</pre>
+                  />
 
                   <ul
                     v-if="viewModel.simplified.warnings.length > 0"
