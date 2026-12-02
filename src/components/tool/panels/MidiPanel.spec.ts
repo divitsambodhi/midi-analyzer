@@ -97,3 +97,105 @@ it("shows error banner on malformed MIDI file and resets controls + playback on 
     vi.restoreAllMocks();
   }
 });
+
+function buildTwoNoteSmf(tracks: number[][]): Uint8Array<ArrayBuffer> {
+  const body: number[] = [77, 84, 104, 100, 0, 0, 0, 6, 0, 1, (tracks.length >>> 8) & 0xff, tracks.length & 0xff, 0, 96];
+  for (const t of tracks) {
+    body.push(77, 84, 114, 107, (t.length >>> 24) & 0xff, (t.length >>> 16) & 0xff, (t.length >>> 8) & 0xff, t.length & 0xff, ...t);
+  }
+  const buf = new ArrayBuffer(body.length);
+  const view = new Uint8Array(buf);
+  view.set(body);
+  return view;
+}
+
+it("BUG A & B & C: removes Live monitor, defaults to first track with notes, hides empty-track controls, and renders single message", async () => {
+  const wrapper = mount(MidiPanel, { props: { meta } });
+  try {
+    // BUG B: No Live monitor tab or Web MIDI UI
+    expect(wrapper.text()).not.toContain("Live monitor");
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
+
+    // BUG A: Track 1 = meta-only, Track 2 = Melody (D major), Track 3 = Drums-only, Track 4 = Accompaniment (C major)
+    const metaTrack = [0, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0, 0xff, 0x2f, 0];
+    const melodyTrack = [0, 0xff, 0x59, 0x02, 0x02, 0x00, 0, 0x90, 62, 80, 24, 0x80, 62, 0, 0, 0xff, 0x2f, 0];
+    const drumsTrack = [0, 0x99, 36, 100, 24, 0x89, 36, 0, 0, 0xff, 0x2f, 0];
+    const accompTrack = [0, 0xff, 0x59, 0x02, 0x00, 0x00, 0, 0x90, 60, 80, 24, 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+    const bytes = buildTwoNoteSmf([metaTrack, melodyTrack, drumsTrack, accompTrack]);
+
+    const picker = wrapper.get('input[type="file"]');
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [new File([bytes], "multi.mid")],
+    });
+    await picker.trigger("change");
+    await flushPromises();
+
+    // Auto-selects first track with melodic notes (Track 2 = index 1)
+    const trackButtons = wrapper.findAll('section[aria-label="Track selector"] button');
+    expect(trackButtons[1].attributes("aria-current")).toBe("true");
+    expect(trackButtons[0].text()).toContain("Zero notes");
+    expect(trackButtons[0].text()).toContain("Tempo/meta only");
+
+    // Open Simple Notes on Track 2 (Melody)
+    const toggleBtn = () => wrapper.findAll("button").find((b) => /Simple Notes/.test(b.text()))!;
+    expect(toggleBtn().attributes("disabled")).toBeUndefined();
+    await toggleBtn().trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("D major");
+    expect(wrapper.text()).toContain("Show octave numbers");
+
+    // Switch to Track 1 (meta-only): hides all Simple Notes / Key / Simplify / Player controls and shows single message
+    await trackButtons[0].trigger("click");
+    await flushPromises();
+    expect(toggleBtn().attributes("disabled")).toBeDefined();
+    expect(toggleBtn().text()).toBe("Simple Notes");
+    expect(wrapper.text()).not.toContain("Show octave numbers");
+    expect(wrapper.text()).not.toContain("Note layout");
+    expect(wrapper.text()).not.toContain("This track has no melodic notes.");
+    expect(wrapper.text()).toContain("No notes in this track (tempo/meta events only). Choose another track.");
+
+    // Switch to Track 3 (drums-only): single drums message, controls hidden
+    await trackButtons[2].trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Show octave numbers");
+    expect(wrapper.text()).toContain("This track only contains drums (channel 10). Choose another track.");
+
+    // Switch to Track 4 (Accompaniment): panels restore automatically with reset state
+    await trackButtons[3].trigger("click");
+    await flushPromises();
+    expect(toggleBtn().attributes("disabled")).toBeUndefined();
+    expect(toggleBtn().text()).toBe("Hide Simple Notes");
+    expect(wrapper.text()).toContain("Show octave numbers");
+
+    // File with zero notes at all shows file-level message
+    const noNotesBytes = buildTwoNoteSmf([metaTrack, drumsTrack]);
+    const pickerEmpty = wrapper.get('input[type="file"]');
+    Object.defineProperty(pickerEmpty.element, "files", {
+      configurable: true,
+      value: [new File([noNotesBytes], "empty-file.mid")],
+    });
+    await pickerEmpty.trigger("change");
+    await flushPromises();
+    expect(wrapper.text()).toContain("This file contains no notes.");
+
+    // BUG C: Clear file and reload a file without time/key metadata -> shows "-" consistently, and zero-track file does not crash
+    await wrapper.get('button[aria-label="Close this file"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Ready for a MIDI file");
+
+    const zeroTrackBytes = buildTwoNoteSmf([]);
+    const picker2 = wrapper.get('input[type="file"]');
+    Object.defineProperty(picker2.element, "files", {
+      configurable: true,
+      value: [new File([zeroTrackBytes], "zero-tracks.mid")],
+    });
+    await picker2.trigger("change");
+    await flushPromises();
+    expect(wrapper.text()).toContain("This file contains zero tracks.");
+    expect(wrapper.text()).toContain("Time / key");
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  }
+});

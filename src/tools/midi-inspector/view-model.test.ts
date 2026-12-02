@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { MidiEvent, MidiFile } from "./index";
+import { parseMidi, type MidiEvent, type MidiFile } from "./index";
 import * as keyDetection from "../../utils/key-detection";
 import {
   buildInspectorViewModel,
@@ -233,4 +235,81 @@ it("keeps frozen input unchanged, lets manual key beat detected, and is idempote
   expect(manualOnce.effectiveSourceKey).toBe("D major");
   expect(manualOnce.simplified.text).toBe("[C5 G5]\nD5");
   expect(manualTwice).toEqual(manualOnce);
+});
+
+describe("empty-track and edge-state view-model rules", () => {
+  it("exposes trackHasNotes and emptyReason ('none' | 'meta-only' | 'drums-only') + defaultFirstNoteTrackIndex", async () => {
+    const mod = await import("./view-model");
+    const emptyVm = mod.buildInspectorViewModel({
+      parsed: makeMidi([[{ kind: "tempo", delta: 0, tick: 0, microsecondsPerQuarter: 500000, bpm: 120 }]]),
+      selectedTrack: 0,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(emptyVm.trackHasNotes).toBe(false);
+    expect(emptyVm.emptyReason).toBe("meta-only");
+
+    const drumsVm = mod.buildInspectorViewModel({
+      parsed: makeMidi([[note(0, 36, 100, 9), off(48, 36, 9)]]),
+      selectedTrack: 0,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(drumsVm.trackHasNotes).toBe(false);
+    expect(drumsVm.emptyReason).toBe("drums-only");
+
+    const notesVm = mod.buildInspectorViewModel({
+      parsed: makeMidi([[note(0, 60), off(48, 60)]]),
+      selectedTrack: 0,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(notesVm.trackHasNotes).toBe(true);
+    expect(notesVm.emptyReason).toBe("none");
+  });
+
+  it("handles zero-track MidiFile gracefully without throwing", () => {
+    const zeroTrack: MidiFile = {
+      header: { format: 1, trackCount: 0, division: { kind: "ticksPerQuarter", ticksPerQuarter: 96 } },
+      tracks: [],
+    };
+    const vm = buildInspectorViewModel({
+      parsed: zeroTrack,
+      selectedTrack: 0,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(vm.trackHasNotes).toBe(false);
+    expect(vm.emptyReason).toBe("meta-only");
+    expect(vm.detectedKey).toBeNull();
+  });
+
+  const fixturePath = resolve(import.meta.dirname, "../../../../../test midi/Time Flows Ever Onward-edited.mid");
+  it.skipIf(!existsSync(fixturePath))("reports meta-only on Track 1 and none on Melody in test fixture", () => {
+    const parsed = parseMidi(readFileSync(fixturePath));
+    const track1Vm = buildInspectorViewModel({
+      parsed,
+      selectedTrack: 0,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(track1Vm.trackHasNotes).toBe(false);
+    expect(track1Vm.emptyReason).toBe("meta-only");
+
+    const melodyIdx = parsed.tracks.findIndex((t) => t.name === "Melody");
+    const melodyVm = buildInspectorViewModel({
+      parsed,
+      selectedTrack: melodyIdx,
+      showOctave: true,
+      layout: "continuous",
+      ...defaultSimplifyControls(),
+    }) as Record<string, unknown>;
+    expect(melodyVm.trackHasNotes).toBe(true);
+    expect(melodyVm.emptyReason).toBe("none");
+  });
 });

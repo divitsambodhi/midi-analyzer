@@ -5,6 +5,7 @@ import { extractNotes, trackNotes } from "../../utils/simple-notes";
 import { naturalize, shiftOctaves, type Mode, type PitchGroup } from "../../utils/naturalize";
 
 export type NoteLayout = "continuous" | "multiline";
+export type EmptyReason = "none" | "meta-only" | "drums-only";
 
 
 export interface InspectorViewModelInput {
@@ -37,6 +38,7 @@ export interface TrackSummary {
   drumNoteCount: number;
   isEmpty: boolean;
   isDrumOnly: boolean;
+  emptyReason: EmptyReason;
 }
 
 export interface SimplifyControlState {
@@ -71,6 +73,13 @@ export function resetForTrackChange(nextTrack: number): SimplifyControlState & {
   };
 }
 
+export function firstNoteTrackIndex(parsed: MidiFile): number {
+  for (let i = 0; i < parsed.tracks.length; i++) {
+    if (trackNotes(parsed, i, false).length > 0) return i;
+  }
+  return 0;
+}
+
 export function summarizeTracks(parsed: MidiFile): TrackSummary[] {
   return parsed.tracks.map((track, index) => {
     const melodic = trackNotes(parsed, index, false);
@@ -81,6 +90,8 @@ export function summarizeTracks(parsed: MidiFile): TrackSummary[] {
     );
     const instrumentName =
       instrumentEvent && instrumentEvent.kind === "text" ? instrumentEvent.text.trim() : null;
+    const emptyReason: EmptyReason =
+      melodic.length > 0 ? "none" : drumNoteCount > 0 ? "drums-only" : "meta-only";
     return {
       index,
       name: track.name || `Track ${index + 1}`,
@@ -89,7 +100,8 @@ export function summarizeTracks(parsed: MidiFile): TrackSummary[] {
       noteCount: melodic.length,
       drumNoteCount,
       isEmpty: all.length === 0,
-      isDrumOnly: melodic.length === 0 && drumNoteCount > 0,
+      isDrumOnly: emptyReason === "drums-only",
+      emptyReason,
     };
   });
 }
@@ -127,7 +139,48 @@ function countFluteOutOfRange(pitches: (number | number[])[]): number {
   return count;
 }
 
+export function emptyMessageFor(reason: EmptyReason): string {
+  switch (reason) {
+    case "meta-only":
+      return "No notes in this track (tempo/meta events only). Choose another track.";
+    case "drums-only":
+      return "This track only contains drums (channel 10). Choose another track.";
+    case "none":
+      return "";
+  }
+}
+
 export function buildInspectorViewModel(input: InspectorViewModelInput) {
+  const fileHasNotes = input.parsed.tracks.some((_, i) => trackNotes(input.parsed, i, false).length > 0);
+  if (!input.parsed.tracks[input.selectedTrack]) {
+    return {
+      groups: [],
+      originalNotes: { text: "", pitches: [] as PitchGroup[] },
+      detectedKey: null,
+      effectiveSourceKey: null,
+      trackHasNotes: false,
+      emptyReason: "meta-only" as EmptyReason,
+      emptyMessage: emptyMessageFor("meta-only"),
+      fileHasNotes,
+      simplified: {
+        pitches: [] as PitchGroup[],
+        changes: [] as { index: number; from: number; to: number }[],
+        merges: [] as { groupIndex: number; pitch: number }[],
+        changedCount: 0,
+        total: 0,
+        warnings: [] as { index: number; original: number; pitch: number }[],
+        text: "",
+        changeSummary: [] as { label: string; count: number }[],
+      },
+      status: {
+        hasNotes: false,
+        isEmpty: true,
+        isDrumOnly: false,
+        fluteOutOfRangeCount: 0,
+      },
+    };
+  }
+
   const extracted = extractNotes(input.parsed, input.selectedTrack, {
     showOctave: input.showOctave,
     layout: input.layout,
@@ -137,6 +190,7 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
   const hasNotes = extracted.notes.length > 0;
   const isEmpty = allTrackNotes.length === 0;
   const isDrumOnly = !hasNotes && allTrackNotes.length > 0;
+  const emptyReason: EmptyReason = hasNotes ? "none" : isDrumOnly ? "drums-only" : "meta-only";
 
   const originalPitches: PitchGroup[] = extracted.groups.map((group) =>
     group.length === 1 ? group[0].pitch : group.map((n) => n.pitch),
@@ -163,6 +217,10 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
     groups: extracted.groups,
     originalNotes: {text: extracted.text, pitches: originalPitches},
     detectedKey, effectiveSourceKey,
+    trackHasNotes: hasNotes,
+    emptyReason,
+    emptyMessage: emptyMessageFor(emptyReason),
+    fileHasNotes,
     simplified: {...result, ...shifted, text: formatSimplifiedText(spelled, extracted.text),
       changeSummary: Array.from(counts, ([label, count]) => ({label, count}))},
     status: {hasNotes, isEmpty, isDrumOnly, fluteOutOfRangeCount: countFluteOutOfRange(shifted.pitches)},

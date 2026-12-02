@@ -82,4 +82,18 @@ describe("Static privacy and storage checks", () => {
     }
     expect(hits).toHaveLength(1);
   });
+
+  it("contains no Live monitor or Web MIDI references in src/ or dist/", () => {
+    const targets = [
+      ...walkFiles(join(REPO_ROOT, "src")).filter((f) => !/\.(test|spec)\.[jt]s$/i.test(f)),
+      ...walkFiles(join(REPO_ROOT, "dist")).filter((f) => /\.(html|js|mjs|css)$/i.test(f)),
+    ];
+    const forbidden = [/requestMIDIAccess/i, /Live monitor/i, /live-monitor/i, /WebMIDI/i, /midi permission/i];
+    for (const file of targets) {
+      const content = readFileSync(file, "utf8");
+      for (const pattern of forbidden) {
+        expect(content, `${file} should not match ${pattern}`).not.toMatch(pattern);
+      }
+    }
+  });
 });
