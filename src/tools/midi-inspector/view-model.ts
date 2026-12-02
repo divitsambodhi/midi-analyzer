@@ -3,6 +3,7 @@ import { detectKey } from "../../utils/key-detection";
 import { keys, pitchToName, resolveKey } from "../../utils/keys";
 import { extractNotes, trackNotes } from "../../utils/simple-notes";
 import { naturalize, shiftOctaves, type Mode, type PitchGroup } from "../../utils/naturalize";
+import { reduceChords, type ReduceMode } from "../../utils/reduce-chords";
 
 export type NoteLayout = "continuous" | "multiline";
 export type EmptyReason = "none" | "meta-only" | "drums-only";
@@ -17,6 +18,8 @@ export interface InspectorViewModelInput {
   manualSourceKey: string | null;
   mode: Mode;
   octaveSteps: number;
+  reduceChordsEnabled?: boolean;
+  reduceMode?: ReduceMode;
 }
 
 export interface DetectedKeySummary {
@@ -45,6 +48,8 @@ export interface SimplifyControlState {
   manualSourceKey: string | null;
   mode: Mode;
   octaveSteps: number;
+  reduceChordsEnabled: boolean;
+  reduceMode: ReduceMode;
 }
 
 export const FLUTE_MIN_PITCH = 60; // C4
@@ -63,6 +68,8 @@ export function defaultSimplifyControls(): SimplifyControlState {
     manualSourceKey: null,
     mode: "smart",
     octaveSteps: 0,
+    reduceChordsEnabled: false,
+    reduceMode: "highest",
   };
 }
 
@@ -162,6 +169,8 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
       emptyReason: "meta-only" as EmptyReason,
       emptyMessage: emptyMessageFor("meta-only"),
       fileHasNotes,
+      chordCount: 0,
+      reducedChordCount: 0,
       simplified: {
         pitches: [] as PitchGroup[],
         changes: [] as { index: number; from: number; to: number }[],
@@ -192,9 +201,27 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
   const isDrumOnly = !hasNotes && allTrackNotes.length > 0;
   const emptyReason: EmptyReason = hasNotes ? "none" : isDrumOnly ? "drums-only" : "meta-only";
 
-  const originalPitches: PitchGroup[] = extracted.groups.map((group) =>
+  const reduceEnabled = Boolean(input.reduceChordsEnabled);
+  const reduceMode: ReduceMode = input.reduceMode ?? "highest";
+  const chordCount = extracted.groups.filter((g) => g.length >= 2).length;
+  const reduced = reduceEnabled
+    ? reduceChords(extracted.groups, { mode: reduceMode })
+    : { groups: extracted.groups, changedCount: 0, total: extracted.groups.length };
+  const activeGroups = reduced.groups;
+  const reducedChordCount = reduceEnabled ? reduced.changedCount : 0;
+
+  const originalPitches: PitchGroup[] = activeGroups.map((group) =>
     group.length === 1 ? group[0].pitch : group.map((n) => n.pitch),
   );
+
+  const name = (p: number) => pitchToName(p, "sharps", input.showOctave, input.middleC);
+  const display = (p: number) => (p < 0 || p > 127 ? "?" : name(p));
+  const originalSpelled = originalPitches.map((group) =>
+    typeof group === "number" ? display(group) : group.map(display),
+  );
+  const originalText = reduceEnabled
+    ? formatSimplifiedText(originalSpelled, extracted.text)
+    : extracted.text;
 
   const detectedKey: DetectedKeySummary | null = hasNotes
     ? detectKey(input.parsed, input.selectedTrack)
@@ -205,8 +232,6 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
     mode: input.mode, key: effectiveSourceKey ? resolveKey(effectiveSourceKey) : undefined,
   });
   const shifted = shiftOctaves(result.pitches, input.octaveSteps);
-  const name = (p: number) => pitchToName(p, "sharps", input.showOctave, input.middleC);
-  const display = (p: number) => p < 0 || p > 127 ? "?" : name(p);
   const spelled = shifted.pitches.map(group => typeof group === "number" ? display(group) : group.map(display));
   const counts = new Map<string, number>();
   for (const {from, to} of result.changes) {
@@ -214,13 +239,15 @@ export function buildInspectorViewModel(input: InspectorViewModelInput) {
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return {
-    groups: extracted.groups,
-    originalNotes: {text: extracted.text, pitches: originalPitches},
+    groups: activeGroups,
+    originalNotes: {text: originalText, pitches: originalPitches},
     detectedKey, effectiveSourceKey,
     trackHasNotes: hasNotes,
     emptyReason,
     emptyMessage: emptyMessageFor(emptyReason),
     fileHasNotes,
+    chordCount,
+    reducedChordCount,
     simplified: {...result, ...shifted, text: formatSimplifiedText(spelled, extracted.text),
       changeSummary: Array.from(counts, ([label, count]) => ({label, count}))},
     status: {hasNotes, isEmpty, isDrumOnly, fluteOutOfRangeCount: countFluteOutOfRange(shifted.pitches)},

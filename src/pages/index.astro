@@ -17,11 +17,6 @@ import { meta } from "@/tools/midi-inspector/meta";
       content="Inspect, simplify and play MIDI as flute-friendly notes. All processing runs locally in your browser."
     />
     <link rel="icon" type="image/svg+xml" href={assetBase + "favicon.svg"} />
-    <link rel="icon" type="image/png" sizes="48x48" href={assetBase + "favicon-48.png"} />
-    <link rel="icon" type="image/png" sizes="32x32" href={assetBase + "favicon-32.png"} />
-    <link rel="icon" type="image/png" sizes="16x16" href={assetBase + "favicon-16.png"} />
-    <link rel="icon" href={assetBase + "favicon.ico"} sizes="32x32" />
-    <link rel="apple-touch-icon" sizes="180x180" href={assetBase + "apple-touch-icon.png"} />
     <script is:inline>
       (function () {
         let stored = null;
@@ -40,9 +35,7 @@ import { meta } from "@/tools/midi-inspector/meta";
   <body class="flex min-h-screen flex-col bg-background text-foreground">
     <header class="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
       <div class="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-        <span class="font-mono text-sm font-semibold tracking-tight">
-          <span class="text-primary">MIDI</span> Inspector+
-        </span>
+        <img src="/logo.svg" alt="MIDI Inspector+" class="h-14 w-auto sm:h-16" />
         <button
           id="theme-toggle"
           type="button"

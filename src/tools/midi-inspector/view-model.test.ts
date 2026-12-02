@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { parseMidi, type MidiEvent, type MidiFile } from "./index";
+import { parseMidi, tempoMap, type MidiEvent, type MidiFile } from "./index";
+import { buildSchedule } from "../../utils/playback-schedule";
 import * as keyDetection from "../../utils/key-detection";
 import {
   buildInspectorViewModel,
@@ -106,6 +107,8 @@ describe("view-model", () => {
       manualSourceKey: null,
       mode: "smart",
       octaveSteps: 0,
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
     });
 
     const switched = resetForTrackChange(2);
@@ -114,6 +117,8 @@ describe("view-model", () => {
       manualSourceKey: null,
       mode: "smart",
       octaveSteps: 0,
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
     });
   });
 
@@ -174,11 +179,13 @@ describe("view-model", () => {
 
 });
 
-it.each([3,4])("uses middle C %i for both outputs", middleC => {
-  const vm = buildInspectorViewModel({parsed:makeMidi([[note(0,60),off(96,60)]]), selectedTrack:0,
-    ...defaultSimplifyControls(), manualSourceKey:"C major", middleC, showOctave:true, layout:"continuous"});
-  expect(vm.originalNotes.text).toBe("C"+middleC);
-  expect(vm.simplified.text).toBe("C"+middleC);
+it.each([3, 4])("uses middle C %i for both outputs", middleC => {
+  const vm = buildInspectorViewModel({
+    parsed: makeMidi([[note(0, 60), off(96, 60)]]), selectedTrack: 0,
+    ...defaultSimplifyControls(), manualSourceKey: "C major", middleC, showOctave: true, layout: "continuous"
+  });
+  expect(vm.originalNotes.text).toBe("C" + middleC);
+  expect(vm.simplified.text).toBe("C" + middleC);
   expect(vm.simplified.pitches).toEqual([60]);
 });
 
@@ -311,5 +318,70 @@ describe("empty-track and edge-state view-model rules", () => {
     }) as Record<string, unknown>;
     expect(melodyVm.trackHasNotes).toBe(true);
     expect(melodyVm.emptyReason).toBe("none");
+    expect(melodyVm.chordCount).toBe(0);
+
+    const accompIdx = parsed.tracks.findIndex((t) => t.name === "Accompaniment");
+    const unreduced = buildInspectorViewModel({
+      parsed,
+      selectedTrack: accompIdx,
+      showOctave: true,
+      layout: "multiline",
+      ...defaultSimplifyControls(),
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
+    });
+    const reduced = buildInspectorViewModel({
+      parsed,
+      selectedTrack: accompIdx,
+      showOctave: true,
+      layout: "multiline",
+      ...defaultSimplifyControls(),
+      reduceChordsEnabled: true,
+      reduceMode: "highest",
+    });
+    const restored = buildInspectorViewModel({
+      parsed,
+      selectedTrack: accompIdx,
+      showOctave: true,
+      layout: "multiline",
+      ...defaultSimplifyControls(),
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
+    });
+
+    expect(unreduced.chordCount).toBeGreaterThan(0);
+    expect(reduced.reducedChordCount).toBe(unreduced.chordCount);
+    expect(restored.originalNotes).toEqual(unreduced.originalNotes);
+    expect(restored.simplified).toEqual(unreduced.simplified);
+
+    // Simplified after reduce has no chords and no black keys
+    expect(reduced.originalNotes.text).not.toContain("[");
+    expect(reduced.simplified.text).not.toContain("[");
+    const naturals = new Set([0, 2, 4, 5, 7, 9, 11]);
+    expect(reduced.simplified.pitches.every((p) => typeof p === "number" && naturals.has(((p % 12) + 12) % 12))).toBe(true);
+
+    // Playback schedule startSec matches unreduced exactly
+    const schedOpts = {
+      division: parsed.header.division,
+      tempoMap: tempoMap(parsed),
+      mode: "rhythm" as const,
+      bpm: 120,
+      speed: 1,
+    };
+    const sUnreduced = buildSchedule(unreduced.groups, unreduced.simplified.pitches, schedOpts);
+    const sReduced = buildSchedule(reduced.groups, reduced.simplified.pitches, schedOpts);
+    expect(sReduced.events.map((e) => e.startSec)).toEqual(sUnreduced.events.map((e) => e.startSec));
+  });
+
+  it("resets reduceChordsEnabled and reduceMode in defaults and track switch", () => {
+    expect(defaultSimplifyControls()).toMatchObject({
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
+    });
+    expect(resetForTrackChange(1)).toMatchObject({
+      selectedTrack: 1,
+      reduceChordsEnabled: false,
+      reduceMode: "highest",
+    });
   });
 });

@@ -64,12 +64,12 @@ export type MidiEvent = EventBase &
     | ChannelMessage
     | { kind: "tempo"; microsecondsPerQuarter: number; bpm: number }
     | {
-        kind: "timeSignature";
-        numerator: number;
-        denominator: number;
-        clocksPerClick: number;
-        thirtySecondsPerQuarter: number;
-      }
+      kind: "timeSignature";
+      numerator: number;
+      denominator: number;
+      clocksPerClick: number;
+      thirtySecondsPerQuarter: number;
+    }
     | { kind: "keySignature"; sharpsFlats: number; minor: boolean; key: string }
     | { kind: "text"; metaType: number; label: string; text: string }
     | { kind: "sequenceNumber"; number: number }
@@ -636,11 +636,10 @@ export function run(input: Uint8Array | string, opts: MidiOpts): Record<string, 
 
   const out: Record<string, string> = {
     Format: `${file.header.format} (${FORMAT_LABELS[file.header.format] ?? "unknown"})`,
-    Tracks: `${file.tracks.length}${
-      file.tracks.length === file.header.trackCount
-        ? ""
-        : ` (header declares ${file.header.trackCount})`
-    }`,
+    Tracks: `${file.tracks.length}${file.tracks.length === file.header.trackCount
+      ? ""
+      : ` (header declares ${file.header.trackCount})`
+      }`,
     Division: formatDivision(file.header.division),
     Notes: String(notes),
     Duration: formatDuration(durationSeconds(file)),

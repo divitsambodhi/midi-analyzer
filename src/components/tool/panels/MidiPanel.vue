@@ -62,13 +62,15 @@ const noteLayout = ref<NoteLayout>("multiline");
 const manualSourceKey = ref<string | null>(null);
 const simplifyMode = ref(defaultSimplifyControls().mode);
 const octaveSteps = ref(0);
+const reduceChordsEnabled = ref(defaultSimplifyControls().reduceChordsEnabled);
+const reduceMode = ref(defaultSimplifyControls().reduceMode);
 
 const flute = ref<InstanceType<typeof FlutePlayer>>();
 const playSource = ref<"simplified"|"originalNotes">("simplified");
 const playingGroup = ref<number|null>(null);
 const fileVersion = ref(0);
 watch(file,()=>{fileVersion.value++;playingGroup.value=null;},{flush:"sync"});
-watch([selectedTrack,manualSourceKey,simplifyMode,octaveSteps],()=>flute.value?.stop(),{flush:"sync"});
+watch([selectedTrack,manualSourceKey,simplifyMode,octaveSteps,reduceChordsEnabled,reduceMode],()=>flute.value?.stop(),{flush:"sync"});
 async function playNote(source:typeof playSource.value,index:number){
   playSource.value=source;
   await nextTick();
@@ -80,6 +82,8 @@ function applyControlDefaults() {
   manualSourceKey.value = defaults.manualSourceKey;
   simplifyMode.value = defaults.mode;
   octaveSteps.value = defaults.octaveSteps;
+  reduceChordsEnabled.value = defaults.reduceChordsEnabled;
+  reduceMode.value = defaults.reduceMode;
 }
 
 function selectTrack(index: number) {
@@ -89,6 +93,8 @@ function selectTrack(index: number) {
   manualSourceKey.value = next.manualSourceKey;
   simplifyMode.value = next.mode;
   octaveSteps.value = next.octaveSteps;
+  reduceChordsEnabled.value = next.reduceChordsEnabled;
+  reduceMode.value = next.reduceMode;
 }
 
 
@@ -199,6 +205,8 @@ const viewModel = computed(() => {
     manualSourceKey: manualSourceKey.value,
     mode: simplifyMode.value,
     octaveSteps: octaveSteps.value,
+    reduceChordsEnabled: reduceChordsEnabled.value,
+    reduceMode: reduceMode.value,
   });
 });
 
@@ -600,6 +608,73 @@ const eventListText = computed(() => {
               </div>
             </div>
 
+            <!-- Chord reducer (shown only when selected track has >= 1 chord) -->
+            <div
+              v-if="viewModel.chordCount > 0"
+              class="flex flex-wrap items-center gap-3 rounded-[8px] border bg-secondary/40 px-3 py-2 text-xs"
+            >
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="reduceChordsEnabled"
+                :aria-pressed="reduceChordsEnabled"
+                class="inline-flex min-h-[44px] items-center rounded-[8px] border px-3 py-2 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                :class="
+                  reduceChordsEnabled
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'bg-card text-foreground hover:bg-muted'
+                "
+                @click="reduceChordsEnabled = !reduceChordsEnabled"
+              >
+                Chords -&gt; single notes
+              </button>
+
+              <fieldset class="flex flex-wrap items-center gap-3">
+                <legend class="sr-only">Keep note from chord</legend>
+                <span class="font-medium text-muted-foreground">Keep:</span>
+                <label class="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5">
+                  <input
+                    v-model="reduceMode"
+                    type="radio"
+                    name="reduce-mode"
+                    value="highest"
+                    class="accent-primary"
+                  />
+                  <span>Highest</span>
+                </label>
+                <label class="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5">
+                  <input
+                    v-model="reduceMode"
+                    type="radio"
+                    name="reduce-mode"
+                    value="lowest"
+                    class="accent-primary"
+                  />
+                  <span>Lowest</span>
+                </label>
+                <label class="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5">
+                  <input
+                    v-model="reduceMode"
+                    type="radio"
+                    name="reduce-mode"
+                    value="nearest"
+                    class="accent-primary"
+                  />
+                  <span>Nearest</span>
+                </label>
+              </fieldset>
+
+              <p
+                v-if="reduceChordsEnabled"
+                role="status"
+                aria-live="polite"
+                class="font-medium text-foreground tabular-nums"
+              >
+                {{ viewModel.reducedChordCount }}
+                {{ viewModel.reducedChordCount === 1 ? "chord" : "chords" }} reduced to single notes
+              </p>
+            </div>
+
             <PlayableNotes
               v-if="viewModel.originalNotes.text"
               :text="viewModel.originalNotes.text"
@@ -835,6 +910,27 @@ const eventListText = computed(() => {
               <p v-else class="text-sm text-muted-foreground">No notes on this track.</p>
             </div>
           </div>
+
+          <!-- Legend under Simple Notes and Simplify output -->
+          <details class="rounded-[10px] border bg-card px-4 py-3 text-xs text-muted-foreground">
+            <summary class="cursor-pointer font-semibold text-foreground focus-visible:outline-none">
+              How to read this
+            </summary>
+            <ul class="mt-2 list-disc space-y-1.5 pl-5">
+              <li>
+                <code class="font-mono text-foreground">[A C]</code> = a chord: these notes start
+                together. Play them together, or press "Chords -&gt; single notes" to keep one.
+              </li>
+              <li>
+                Underlined/marked notes in the Simplify panel = notes that were changed from a
+                sharp/flat to a natural note.
+              </li>
+              <li>
+                Highlighted note = the note currently playing. Click any note to start playing from
+                it.
+              </li>
+            </ul>
+          </details>
 
           <!-- 4. Player Bar -->
           <FlutePlayer

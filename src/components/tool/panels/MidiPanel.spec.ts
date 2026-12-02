@@ -200,6 +200,71 @@ it("BUG A & B & C: removes Live monitor, defaults to first track with notes, hid
   }
 });
 
+it("Step 3: shows chord reducer only on tracks with chords, copies reduced text, restores chords, and renders legend", async () => {
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  vi.stubGlobal("isSecureContext", true);
+  const wrapper = mount(MidiPanel, { props: { meta } });
+  try {
+    // Track 1 has a chord [C4 F#4], Track 2 has single notes only
+    const chordTrack = [0, 0x90, 60, 80, 0, 0x90, 66, 80, 24, 0x80, 60, 0, 0, 0x80, 66, 0, 0, 0xff, 0x2f, 0];
+    const singleTrack = [0, 0x90, 62, 80, 24, 0x80, 62, 0, 0, 0xff, 0x2f, 0];
+    const bytes = buildTwoNoteSmf([chordTrack, singleTrack]);
+
+    const picker = wrapper.get('input[type="file"]');
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [new File([bytes], "chords.mid")],
+    });
+    await picker.trigger("change");
+    await flushPromises();
+
+    const simpleBtn = wrapper.findAll("button").find((b) => b.text() === "Simple Notes")!;
+    await simpleBtn.trigger("click");
+    await flushPromises();
+
+    const switchBtn = () => wrapper.find('button[role="switch"]');
+    expect(switchBtn().exists()).toBe(true);
+    expect(switchBtn().text()).toContain("Chords -> single notes");
+    expect(switchBtn().attributes("aria-pressed")).toBe("false");
+    expect(wrapper.text()).toContain("How to read this");
+
+    // Toggle on (Highest default -> F#4)
+    await switchBtn().trigger("click");
+    await flushPromises();
+    expect(switchBtn().attributes("aria-pressed")).toBe("true");
+    expect(wrapper.text()).toContain("1 chord reduced to single notes");
+
+    const section = wrapper.get('section[aria-label^="Simple notes"]');
+    const [origHi, simpHi] = section.findAll("pre").map((p) => p.element.textContent);
+    expect(origHi).toBe("F#4");
+    expect(simpHi).not.toContain("[");
+
+    const copyNotesBtn = wrapper.findAll("button").find((b) => b.text() === "Copy Notes")!;
+    await copyNotesBtn.trigger("click");
+    expect(write).toHaveBeenLastCalledWith("F#4");
+
+    // Switch mode to Lowest -> C4
+    await wrapper.get('input[name="reduce-mode"][value="lowest"]').setValue(true);
+    await flushPromises();
+    expect(section.findAll("pre")[0].element.textContent).toBe("C4");
+
+    // Toggle off -> restores chord [C4 F#4]
+    await switchBtn().trigger("click");
+    await flushPromises();
+    expect(section.findAll("pre")[0].element.textContent).toBe("[C4 F#4]");
+
+    // Switch to Track 2 (no chords) -> reducer button hidden
+    const track2Btn = wrapper.findAll('section[aria-label="Track selector"] button')[1];
+    await track2Btn.trigger("click");
+    await flushPromises();
+    expect(switchBtn().exists()).toBe(false);
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the newest selected file when a previous read fails late", async () => {
   const wrapper = mount(MidiPanel,{props:{meta}});
   try {

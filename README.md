@@ -52,7 +52,11 @@ Use Node 24 LTS (24.15 or later recommended) and npm. Run commands from the repo
 
 ## Screenshots
 
-_Placeholder for a track with Simple Notes, its simplified sequence and the playback highlight._
+![MIDI Inspector+ screenshot 1](assets/ss1.png)
+
+![MIDI Inspector+ screenshot 2](assets/ss2.png)
+
+![MIDI Inspector+ screenshot 3](assets/ss3.png)
 
 ## Attribution
 
