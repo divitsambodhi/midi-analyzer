@@ -255,6 +255,33 @@ function formatOctaveShiftLabel(steps: number): string {
   return `${sign}${steps} ${Math.abs(steps) === 1 ? "octave" : "octaves"}`;
 }
 
+const changedGroupIndices = computed<ReadonlySet<number>>(() => {
+  const vm = viewModel.value;
+  if (!vm || vm.simplified.changes.length === 0) return new Set<number>();
+  const changedFlat = new Set(vm.simplified.changes.map((c) => c.index));
+  const groups = new Set<number>();
+  let flatIdx = 0;
+  for (let g = 0; g < vm.groups.length; g++) {
+    const len = vm.groups[g].length;
+    for (let k = 0; k < len; k++) {
+      if (changedFlat.has(flatIdx++)) groups.add(g);
+    }
+  }
+  return groups;
+});
+
+const resultSummaryAnnouncement = computed(() => {
+  const vm = viewModel.value;
+  if (!vm) return "";
+  if (!vm.status.hasNotes) {
+    return vm.status.isDrumOnly
+      ? `Track ${selectedTrack.value + 1}: drums only, no melodic notes.`
+      : `Track ${selectedTrack.value + 1}: zero melodic notes.`;
+  }
+  const keyText = vm.detectedKey ? `${vm.detectedKey.key} (${vm.detectedKey.source})` : "Unknown key";
+  return `Track ${selectedTrack.value + 1}: ${vm.originalNotes.pitches.length} groups, ${keyText}, ${vm.simplified.changedCount} of ${vm.simplified.total} notes changed.`;
+});
+
 /** Turn a decoded event into one readable line. Presentation only; decoding is in logic. */
 function eventLine(event: MidiEvent): string {
   const ch = "channel" in event ? ` ch ${event.channel + 1}` : "";
@@ -670,10 +697,15 @@ onUnmounted(() => {
       <ErrorBanner v-if="fileError" :message="fileError.message" :hint="fileError.fix" />
 
       <!-- Empty helper -->
-      <p v-if="!file && !fileError" class="text-sm text-muted-foreground">
-        Load a Standard MIDI File to see its header, tracks, tempo and event list. Nothing plays or
-        uploads: this reads the bytes and shows you what is inside.
-      </p>
+      <div
+        v-if="!file && !fileError"
+        class="rounded-[12px] border border-dashed bg-secondary/50 px-4 py-5 text-sm text-muted-foreground"
+      >
+        <p class="font-medium text-foreground">Ready for a MIDI file</p>
+        <p class="mt-1">
+          Drop or choose a <code class="font-mono">.mid</code> or <code class="font-mono">.midi</code> file above to inspect tracks, detect key, simplify accidentals to natural flute-friendly notes, and listen back locally.
+        </p>
+      </div>
 
       <!-- Summary -->
       <template v-if="file && summary">
@@ -750,18 +782,18 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <!-- Tracks + events -->
-        <div class="grid gap-4 md:grid-cols-[minmax(190px,250px)_minmax(0,1fr)]">
-          <div class="flex flex-col gap-2 rounded-[10px] bg-secondary p-3 shadow-[var(--sh-inset)]">
-            <div class="text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
-              Tracks
-            </div>
+        <!-- Track selector (vertical flow) -->
+        <section aria-label="Track selector" class="flex flex-col gap-2 rounded-[12px] bg-secondary p-3 shadow-[var(--sh-inset)]">
+          <h2 class="text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
+            Tracks
+          </h2>
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <button
               v-for="track in trackSummaries"
               :key="track.index"
               type="button"
-              class="flex w-full flex-col gap-0.5 rounded-[8px] px-2 py-1.5 text-left outline-none hover:bg-card focus-visible:ring-3 focus-visible:ring-ring/50"
-              :class="selectedTrack === track.index ? 'bg-card shadow-[var(--sh-sm)]' : ''"
+              class="flex min-h-[44px] w-full flex-col gap-0.5 rounded-[8px] border border-transparent px-3 py-2 text-left outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+              :class="selectedTrack === track.index ? 'border-primary/40 bg-card shadow-[var(--sh-sm)]' : 'bg-background/50'"
               :aria-current="selectedTrack === track.index ? 'true' : undefined"
               @click="selectTrack(track.index)"
             >
@@ -780,7 +812,7 @@ onUnmounted(() => {
                 <span>{{ track.eventCount }} events</span>
                 <span
                   v-if="track.isDrumOnly"
-                  class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                  class="rounded bg-[color:var(--warning-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[color:var(--warning)]"
                 >
                   Drums only
                 </span>
@@ -793,65 +825,65 @@ onUnmounted(() => {
               </span>
             </button>
           </div>
+        </section>
 
-          <div class="flex min-w-0 flex-col gap-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-mono text-sm">
-                #{{ selectedTrack + 1 }} {{ activeTrack?.name || `Track ${selectedTrack + 1}` }}
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  class="rounded-[8px] border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  :aria-expanded="showSimpleNotes"
-                  @click="showSimpleNotes = !showSimpleNotes"
-                >
-                  {{ showSimpleNotes ? "Hide Simple Notes" : "Simple Notes" }}
-                </button>
-                <CopyButton :text="eventListText" label="Copy events" />
-              </div>
+        <!-- Raw events -->
+        <section aria-label="Raw events" class="flex min-w-0 flex-col gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-mono text-sm font-semibold">
+              #{{ selectedTrack + 1 }} {{ activeTrack?.name || `Track ${selectedTrack + 1}` }} — Raw Events
+            </h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex min-h-[44px] items-center rounded-[8px] border bg-card px-3.5 py-2 text-xs font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                :aria-expanded="showSimpleNotes"
+                @click="showSimpleNotes = !showSimpleNotes"
+              >{{ showSimpleNotes ? "Hide Simple Notes" : "Simple Notes" }}</button>
+              <CopyButton :text="eventListText" label="Copy events" />
             </div>
-            <div
-              class="max-h-[28rem] overflow-auto rounded-[10px] bg-secondary shadow-[var(--sh-inset)]"
-            >
-              <table class="w-full border-collapse text-xs">
-                <tbody class="divide-y divide-border/60">
-                  <tr v-for="row in eventRows" :key="row.key" class="align-top hover:bg-card/70">
-                    <td class="px-3 py-1 text-right font-mono text-muted-foreground tabular-nums">
-                      {{ row.tick }}
-                    </td>
-                    <td class="px-3 py-1 font-mono break-words whitespace-pre-wrap">
-                      {{ row.text }}
-                    </td>
-                  </tr>
-                  <tr v-if="eventRows.length === 0">
-                    <td colspan="2" class="px-3 py-6 text-center text-sm text-muted-foreground">
-                      This track has no events.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p v-if="hiddenEventCount > 0" class="text-xs text-muted-foreground">
-              Showing the first {{ MAX_EVENT_ROWS }} events. {{ hiddenEventCount }} more are in the
-              copied list.
-            </p>
           </div>
-        </div>
+          <div
+            class="max-h-[24rem] overflow-auto rounded-[10px] bg-secondary shadow-[var(--sh-inset)]"
+          >
+            <table class="w-full border-collapse text-xs">
+              <tbody class="divide-y divide-border/60">
+                <tr v-for="row in eventRows" :key="row.key" class="align-top hover:bg-card/70">
+                  <td class="px-3 py-1.5 text-right font-mono text-muted-foreground tabular-nums">
+                    {{ row.tick }}
+                  </td>
+                  <td class="px-3 py-1.5 font-mono break-words whitespace-pre-wrap">
+                    {{ row.text }}
+                  </td>
+                </tr>
+                <tr v-if="eventRows.length === 0">
+                  <td colspan="2" class="px-3 py-6 text-center text-sm text-muted-foreground">
+                    This track has no events.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="hiddenEventCount > 0" class="text-xs text-muted-foreground">
+            Showing the first {{ MAX_EVENT_ROWS }} events. {{ hiddenEventCount }} more are in the
+            copied list.
+          </p>
+        </section>
 
-        <!-- Simple Notes, Key Detection, and Simplification -->
+        <!-- Simple Notes, Key Detection, Simplification, and Player (single vertical flow) -->
         <section
           v-if="showSimpleNotes && viewModel"
           aria-label="Simple notes, key detection, and simplification"
-          class="flex flex-col gap-4 rounded-[14px] border bg-secondary/40 p-4"
+          class="flex flex-col gap-5 rounded-[14px] border bg-secondary/40 p-4"
         >
+          <p class="sr-only" aria-live="polite">{{ resultSummaryAnnouncement }}</p>
 
-          <!-- Simple Notes Panel -->
+          <!-- 1. Simple Notes Panel -->
           <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold">Simple Notes</h2>
+              <h2 class="text-base font-semibold">Simple Notes</h2>
               <div class="flex flex-wrap items-center gap-4 text-xs">
-                <label class="flex cursor-pointer items-center gap-2">
+                <label class="inline-flex min-h-[44px] cursor-pointer items-center gap-2">
                   <input
                     v-model="showOctave"
                     type="checkbox"
@@ -860,9 +892,9 @@ onUnmounted(() => {
                   <span>Show octave numbers</span>
                 </label>
 
-                <fieldset class="flex items-center gap-2">
-                  <legend class="sr-only">Note layout</legend>
-                  <label class="flex cursor-pointer items-center gap-1">
+                <fieldset class="flex flex-wrap items-center gap-3 rounded-[8px] border bg-secondary/40 px-3 py-1.5">
+                  <legend class="px-1 text-[11px] font-medium text-muted-foreground">Note layout</legend>
+                  <label class="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5">
                     <input
                       v-model="noteLayout"
                       type="radio"
@@ -872,7 +904,7 @@ onUnmounted(() => {
                     />
                     <span>Continuous</span>
                   </label>
-                  <label class="flex cursor-pointer items-center gap-1">
+                  <label class="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5">
                     <input
                       v-model="noteLayout"
                       type="radio"
@@ -884,16 +916,25 @@ onUnmounted(() => {
                   </label>
                 </fieldset>
 
-                <CopyButton :text="viewModel.originalNotes.text" label="Copy Notes"
-                  :disabled="!viewModel.originalNotes.text" />
+                <CopyButton
+                  :text="viewModel.originalNotes.text"
+                  label="Copy Notes"
+                  :disabled="!viewModel.originalNotes.text"
+                />
               </div>
             </div>
 
-            <PlayableNotes :text="viewModel.originalNotes.text" :active="playSource==='originalNotes'?playingGroup:null" @seek="i=>playNote('originalNotes',i)"
+            <PlayableNotes
               v-if="viewModel.originalNotes.text"
-              class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
+              :text="viewModel.originalNotes.text"
+              :active="playSource === 'originalNotes' ? playingGroup : null"
+              class="max-h-72 select-text overflow-auto rounded-[8px] bg-secondary p-4 shadow-[var(--sh-inset)]"
+              @seek="(i) => playNote('originalNotes', i)"
             />
-            <p v-else class="text-xs text-muted-foreground">
+            <p
+              v-else
+              class="rounded-[8px] bg-secondary px-3 py-3 text-sm text-muted-foreground"
+            >
               {{
                 viewModel.status.isDrumOnly
                   ? "This track contains only drum channel (channel 10) events."
@@ -902,103 +943,128 @@ onUnmounted(() => {
             </p>
           </div>
 
-          <FlutePlayer v-if="file" ref="flute" :key="fileVersion" v-model="playSource" :model="viewModel"
-            :division="file.header.division" :tempos="playTempos" @group="i=>playingGroup=i" />
-          <!-- Key and simplification -->
-          <div class="grid gap-4 lg:grid-cols-2">
-            <!-- Key Panel -->
-            <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold">Key Detection</h2>
-                <span
-                  v-if="viewModel.detectedKey"
-                  class="rounded-full bg-[color:var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-primary"
-                >
-                  {{ viewModel.detectedKey.source }}
-                </span>
-                <span
-                  v-else
-                  class="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                >
-                  Unknown
-                </span>
-              </div>
+          <!-- 2. Key Panel -->
+          <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-semibold">Key Detection</h2>
+              <span
+                v-if="viewModel.detectedKey"
+                class="rounded-full bg-[color:var(--accent-soft)] px-2.5 py-0.5 text-xs font-medium text-primary"
+              >
+                {{ viewModel.detectedKey.source }}
+              </span>
+              <span
+                v-else
+                class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+              >
+                Unknown
+              </span>
+            </div>
 
-              <div v-if="viewModel.detectedKey" class="flex flex-col gap-1 text-sm">
-                <div>
-                  <span class="font-semibold">{{ viewModel.detectedKey.key }}</span>
-                  <span class="text-muted-foreground">
-                    (Relative: {{ viewModel.detectedKey.relativeKey }})
-                  </span>
-                </div>
-                <div
-                  v-if="viewModel.detectedKey.source === 'estimated'"
-                  class="text-xs text-muted-foreground tabular-nums"
-                >
-                  Confidence: {{ viewModel.detectedKey.confidence.toFixed(2) }}
-                </div>
-                <p v-if="viewModel.detectedKey.alternatives.length" class="text-xs text-muted-foreground">
-                  Alternatives: {{ viewModel.detectedKey.alternatives.slice(0, 3).map(a => a.key + " (" + a.score.toFixed(2) + ")").join(", ") }}
-                </p>
-                <p
-                  v-if="viewModel.detectedKey.lowConfidence"
-                  class="rounded-[8px] bg-amber-500/15 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300"
-                >
-                  Low confidence estimate — verify or override the source key below.
-                </p>
-                <p
-                  v-if="viewModel.detectedKey.signatureChanged"
-                  class="rounded-[8px] bg-amber-500/15 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300"
-                >
-                  Multiple key signatures found in metadata; using the first one.
-                </p>
+            <div v-if="viewModel.detectedKey" class="flex flex-col gap-1.5 text-sm">
+              <div>
+                <span class="font-semibold">{{ viewModel.detectedKey.key }}</span>
+                <span class="text-muted-foreground">
+                  (Relative: {{ viewModel.detectedKey.relativeKey }})
+                </span>
               </div>
-              <p v-else class="text-xs text-muted-foreground">
-                Unknown — no melodic notes on this track.
+              <div
+                v-if="viewModel.detectedKey.source === 'estimated'"
+                class="text-xs text-muted-foreground tabular-nums"
+              >
+                Confidence: {{ viewModel.detectedKey.confidence.toFixed(2) }}
+              </div>
+              <p v-if="viewModel.detectedKey.alternatives.length" class="text-xs text-muted-foreground">
+                Alternatives:
+                {{
+                  viewModel.detectedKey.alternatives
+                    .slice(0, 3)
+                    .map((a) => a.key + " (" + a.score.toFixed(2) + ")")
+                    .join(", ")
+                }}
               </p>
+              <p
+                v-if="viewModel.detectedKey.lowConfidence"
+                class="rounded-[8px] bg-[color:var(--warning-soft)] px-3 py-2 text-xs text-[color:var(--warning)]"
+              >
+                Low confidence estimate — verify or override the source key below.
+              </p>
+              <p
+                v-if="viewModel.detectedKey.signatureChanged"
+                class="rounded-[8px] bg-[color:var(--warning-soft)] px-3 py-2 text-xs text-[color:var(--warning)]"
+              >
+                Multiple key signatures found in metadata; using the first one.
+              </p>
+            </div>
+            <p v-else class="text-sm text-muted-foreground">
+              Unknown — no melodic notes on this track.
+            </p>
 
-              <div class="flex flex-col gap-1.5">
-                <label for="manual-source-key" class="text-xs font-medium text-muted-foreground">
-                  Manual key override (Smart mode only)
-                </label>
-                <select
-                  id="manual-source-key"
-                  :value="manualSourceKey ?? ''"
-                  class="rounded-[8px] border bg-background px-2.5 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  @change="
-                    (e) => {
-                      const val = (e.target as HTMLSelectElement).value;
-                      manualSourceKey = val || null;
-                    }
-                  "
+            <div class="flex flex-col gap-1.5">
+              <label for="manual-source-key" class="text-xs font-medium text-muted-foreground">
+                Manual key override (Smart mode only)
+              </label>
+              <select
+                id="manual-source-key"
+                :value="manualSourceKey ?? ''"
+                class="min-h-[44px] max-w-xs rounded-[8px] border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @change="
+                  (e) => {
+                    const val = (e.target as HTMLSelectElement).value;
+                    manualSourceKey = val || null;
+                  }
+                "
+              >
+                <option value="">Auto (detected)</option>
+                <optgroup label="Major">
+                  <option v-for="k in MAJOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
+                </optgroup>
+                <optgroup label="Minor">
+                  <option v-for="k in MINOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
+                </optgroup>
+              </select>
+            </div>
+          </div>
+
+          <!-- 3. Simplify to natural notes (+ Octave) Panel -->
+          <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-semibold">Simplify to natural notes</h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <CopyButton
+                  :text="viewModel.simplified.text"
+                  label="Copy Simplified Notes"
+                  :disabled="!viewModel.simplified.text"
+                />
+                <button
+                  type="button"
+                  class="inline-flex min-h-[44px] items-center rounded-[8px] border bg-background px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  @click="applyControlDefaults"
                 >
-                  <option value="">Auto (detected)</option>
-                  <optgroup label="Major">
-                    <option v-for="k in MAJOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
-                  </optgroup>
-                  <optgroup label="Minor">
-                    <option v-for="k in MINOR_KEY_NAMES" :key="k" :value="k">{{ k }}</option>
-                  </optgroup>
-                </select>
+                  Reset
+                </button>
               </div>
             </div>
 
-            <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-4">
-              <h2 class="text-sm font-semibold">Simplify to natural notes</h2>
-              <label class="flex items-center gap-2 text-xs">Mode
-                <select v-model="simplifyMode" class="rounded-lg border bg-background px-2 py-1">
-                  <option value="smart">Smart</option><option value="lower">Lower</option><option value="higher">Higher</option>
+            <div class="flex flex-wrap items-end gap-4">
+              <label class="flex flex-col gap-1 text-xs">
+                <span class="font-medium text-muted-foreground">Simplification mode</span>
+                <select
+                  v-model="simplifyMode"
+                  class="min-h-[44px] rounded-[8px] border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="smart">Smart</option>
+                  <option value="lower">Lower</option>
+                  <option value="higher">Higher</option>
                 </select>
               </label>
-              <p class="text-xs text-muted-foreground">{{ simplifyMode === "smart"
-                ? "Use the selected key, then nearby notes to choose a natural neighbour."
-                : simplifyMode === "lower" ? "Move accidentals down one semitone." : "Move accidentals up one semitone." }}</p>
-              <div class="flex flex-wrap items-center justify-between gap-2">
+
+              <div class="flex flex-wrap items-center gap-2">
                 <div class="flex items-center gap-1" role="group" aria-label="Octave shift">
                   <button
                     type="button"
                     :disabled="!viewModel.status.hasNotes"
-                    class="rounded-[8px] border bg-secondary px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="inline-flex min-h-[44px] items-center rounded-[8px] border bg-secondary px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     @click="octaveSteps -= 1"
                   >
                     - Octave
@@ -1006,7 +1072,7 @@ onUnmounted(() => {
                   <button
                     type="button"
                     :disabled="!viewModel.status.hasNotes"
-                    class="rounded-[8px] border bg-secondary px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="inline-flex min-h-[44px] items-center rounded-[8px] border bg-secondary px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     @click="octaveSteps = 0"
                   >
                     Default
@@ -1014,7 +1080,7 @@ onUnmounted(() => {
                   <button
                     type="button"
                     :disabled="!viewModel.status.hasNotes"
-                    class="rounded-[8px] border bg-secondary px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="inline-flex min-h-[44px] items-center rounded-[8px] border bg-secondary px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     @click="octaveSteps += 1"
                   >
                     + Octave
@@ -1024,62 +1090,87 @@ onUnmounted(() => {
                   {{ formatOctaveShiftLabel(octaveSteps) }}
                 </span>
               </div>
+            </div>
 
-              <div class="flex flex-wrap items-center gap-2">
-                <CopyButton :text="viewModel.simplified.text" label="Copy Simplified Notes"
-                  :disabled="!viewModel.simplified.text" />
-                <button
-                  type="button"
-                  class="rounded-[8px] border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  @click="applyControlDefaults"
+            <p class="text-xs text-muted-foreground">
+              {{
+                simplifyMode === "smart"
+                  ? "Use the selected key, then nearby notes to choose a natural neighbour."
+                  : simplifyMode === "lower"
+                    ? "Move accidentals down one semitone."
+                    : "Move accidentals up one semitone."
+              }}
+            </p>
+
+            <div class="flex flex-col gap-2">
+              <template v-if="viewModel.simplified.text">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    {{ viewModel.simplified.changedCount }} of {{ viewModel.simplified.total }} notes changed
+                    (changed notes underlined)
+                  </span>
+                </div>
+                <ul
+                  v-if="viewModel.simplified.changeSummary.length"
+                  aria-label="Changed notes"
+                  class="flex flex-wrap gap-2 text-xs"
                 >
-                  Reset
-                </button>
-              </div>
-
-              <div class="flex flex-col gap-2">
-                <template v-if="viewModel.simplified.text">
-                  <div class="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{{ viewModel.simplified.changedCount }} of {{ viewModel.simplified.total }} notes changed</span>
-                  </div>
-                  <ul v-if="viewModel.simplified.changeSummary.length" aria-label="Changed notes" class="text-xs">
-                    <li v-for="item in viewModel.simplified.changeSummary" :key="item.label">* {{ item.label }} (x{{ item.count }})</li>
-                  </ul>
-                  <p v-if="viewModel.simplified.merges.length" class="text-xs">
-                    Duplicate chord notes merged: {{ viewModel.simplified.merges.length }}
-                  </p>
-                  <PlayableNotes :text="viewModel.simplified.text" :active="playSource==='simplified'?playingGroup:null" @seek="i=>playNote('simplified',i)"
-                    class="max-h-56 select-text overflow-auto rounded-[8px] bg-secondary p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap shadow-[var(--sh-inset)]"
-                  />
-
-                  <ul
-                    v-if="viewModel.simplified.warnings.length > 0"
-                    class="flex flex-col gap-1 rounded-[8px] bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                  <li
+                    v-for="item in viewModel.simplified.changeSummary"
+                    :key="item.label"
+                    class="rounded border bg-secondary px-2 py-0.5 font-mono"
                   >
-                    <li
-                      v-for="(w, wi) in viewModel.simplified.warnings"
-                      :key="wi"
-                    >
-                      Range warning at note #{{ w.index + 1 }}: MIDI pitch {{ w.original }}
-                      shifted to {{ w.pitch }} (outside 0–127).
-                    </li>
-                  </ul>
+                    * {{ item.label }} (x{{ item.count }})
+                  </li>
+                </ul>
+                <p v-if="viewModel.simplified.merges.length" class="text-xs text-muted-foreground">
+                  Duplicate chord notes merged: {{ viewModel.simplified.merges.length }}
+                </p>
 
-                  <p
-                    v-if="viewModel.status.fluteOutOfRangeCount > 0"
-                    class="rounded-[8px] bg-secondary px-3 py-1.5 text-xs text-muted-foreground"
-                  >
-                    Flute range hint: {{ viewModel.status.fluteOutOfRangeCount }}
-                    {{
-                      viewModel.status.fluteOutOfRangeCount === 1 ? "note is" : "notes are"
-                    }}
-                    outside standard concert flute range (C4–C7).
-                  </p>
-                </template>
-                <p v-else>No notes</p>
-              </div>
+                <PlayableNotes
+                  :text="viewModel.simplified.text"
+                  :active="playSource === 'simplified' ? playingGroup : null"
+                  :changed-groups="changedGroupIndices"
+                  class="max-h-72 select-text overflow-auto rounded-[8px] bg-secondary p-4 shadow-[var(--sh-inset)]"
+                  @seek="(i) => playNote('simplified', i)"
+                />
+
+                <ul
+                  v-if="viewModel.simplified.warnings.length > 0"
+                  class="flex flex-col gap-1 rounded-[8px] bg-[color:var(--destructive-soft)] px-3 py-2 text-xs text-[color:var(--destructive)]"
+                >
+                  <li v-for="(w, wi) in viewModel.simplified.warnings" :key="wi">
+                    Range warning at note #{{ w.index + 1 }}: MIDI pitch {{ w.original }}
+                    shifted to {{ w.pitch }} (outside 0–127).
+                  </li>
+                </ul>
+
+                <p
+                  v-if="viewModel.status.fluteOutOfRangeCount > 0"
+                  class="rounded-[8px] bg-[color:var(--warning-soft)] px-3 py-2 text-xs text-[color:var(--warning)]"
+                >
+                  Flute range hint: {{ viewModel.status.fluteOutOfRangeCount }}
+                  {{
+                    viewModel.status.fluteOutOfRangeCount === 1 ? "note is" : "notes are"
+                  }}
+                  outside standard concert flute range (C4–C7).
+                </p>
+              </template>
+              <p v-else class="text-sm text-muted-foreground">No notes on this track.</p>
             </div>
           </div>
+
+          <!-- 4. Player Bar -->
+          <FlutePlayer
+            v-if="file"
+            ref="flute"
+            :key="fileVersion"
+            v-model="playSource"
+            :model="viewModel"
+            :division="file.header.division"
+            :tempos="playTempos"
+            @group="(i) => (playingGroup = i)"
+          />
         </section>
       </template>
     </div>
