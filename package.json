@@ -9,7 +9,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "vitest run",
-    "typecheck": "astro check && vue-tsc --noEmit"
+    "typecheck": "astro check && vue-tsc --noEmit",
+    "predeploy-check": "npm run typecheck && npm test && npm run build && node scripts/check-dist.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.82.0",
