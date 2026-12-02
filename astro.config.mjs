@@ -6,6 +6,7 @@ import { defineConfig } from "astro/config";
 import vue from "@astrojs/vue";
 
 export default defineConfig({
+  devToolbar: { enabled: false },
   vite: {
     plugins: [tailwindcss()],
     resolve: {

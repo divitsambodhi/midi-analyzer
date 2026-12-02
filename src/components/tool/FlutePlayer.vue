@@ -89,9 +89,17 @@ watch(source, stop, { flush: "sync" });
 watch(volume, (v) => engine.setVolume(v));
 watch(loop, (v) => engine.setLoop(v));
 
+function onVisibility() {
+  if (document.hidden) stop();
+}
+function onPageHide(event: PageTransitionEvent) {
+  if (event.persisted) stop();
+  else dispose();
+}
 onMounted(() => {
   available.value = typeof AudioContext !== "undefined";
-  window.addEventListener("pagehide", dispose);
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", onPageHide);
 });
 
 function dispose() {
@@ -99,7 +107,8 @@ function dispose() {
 }
 
 onUnmounted(() => {
-  window.removeEventListener("pagehide", dispose);
+  document.removeEventListener("visibilitychange", onVisibility);
+  window.removeEventListener("pagehide", onPageHide);
   dispose();
 });
 

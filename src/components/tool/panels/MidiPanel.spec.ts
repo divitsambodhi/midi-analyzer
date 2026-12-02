@@ -199,3 +199,23 @@ it("BUG A & B & C: removes Live monitor, defaults to first track with notes, hid
     vi.restoreAllMocks();
   }
 });
+
+it("keeps the newest selected file when a previous read fails late", async () => {
+  const wrapper = mount(MidiPanel,{props:{meta}});
+  try {
+    const picker = wrapper.get('input[type="file"]');
+    const slow = new File([],"old.mid");
+    let reject!: () => void;
+    slow.arrayBuffer = () => new Promise((_, fail) => { reject = () => fail(Error("stale read")); });
+    async function select(file: File) {
+      Object.defineProperty(picker.element,"files",{configurable:true,value:[file]});
+      await picker.trigger("change");
+    }
+    await select(slow);
+    await select(new File([buildTwoNoteSmf([[0,0xff,0x2f,0]])],"latest.mid"));
+    await flushPromises();
+    reject(); await flushPromises();
+    expect(wrapper.text()).toContain("latest.mid");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  } finally {wrapper.unmount();}
+});

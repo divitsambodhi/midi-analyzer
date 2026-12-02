@@ -97,3 +97,16 @@ describe("Static privacy and storage checks", () => {
     }
   });
 });
+
+it("resolves public icons under the configured base and disables the dev toolbar", () => {
+  expect(readFileSync(join(REPO_ROOT,"src/pages/index.astro"),"utf8")).not.toMatch(/href="\/(?:favicon|apple-touch)/);
+  expect(readFileSync(join(REPO_ROOT,"astro.config.mjs"),"utf8")).toMatch(/devToolbar:\s*{\s*enabled:\s*false/);
+});
+it("handles background tabs and distinguishes cached navigation from unload", () => {
+  const player = readFileSync(join(REPO_ROOT,"src/components/tool/FlutePlayer.vue"),"utf8");
+  expect(player).toContain('addEventListener("visibilitychange"');
+  expect(player).toContain("event.persisted");
+});
+it("ships a standalone favicon", () => {
+  expect(readFileSync(join(REPO_ROOT,"public/favicon.svg"),"utf8")).not.toContain("tools.maxhogan.dev");
+});

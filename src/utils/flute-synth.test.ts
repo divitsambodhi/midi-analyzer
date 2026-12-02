@@ -156,3 +156,13 @@ it("handles full state machine transitions, mid-play reloads, and 1000-note node
   }
   expect(env.ctx.close).toHaveBeenCalledOnce();
 });
+
+it("finishes a zero-length loop without starting voices", async () => {
+  const {player,oscs} = createFakeAudioEnv();
+  const states = vi.fn();
+  player.onStateChange(states);
+  player.load({events:[{groupIndex:0,startSec:0,durSec:.03,pitches:[60]}],totalSec:0,skipped:[]});
+  player.setLoop(true);
+  try { await player.play(); expect(states).toHaveBeenLastCalledWith("finished"); expect(oscs).toHaveLength(0); }
+  finally { player.dispose(); }
+});

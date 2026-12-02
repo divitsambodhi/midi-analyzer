@@ -1,5 +1,6 @@
 ---
 import "@/styles/global.css";
+const assetBase = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 import Toaster from "@/components/Toaster.vue";
 import MidiPanel from "@/components/tool/panels/MidiPanel.vue";
 import { meta } from "@/tools/midi-inspector/meta";
@@ -15,12 +16,12 @@ import { meta } from "@/tools/midi-inspector/meta";
       name="description"
       content="Inspect, simplify and play MIDI as flute-friendly notes. All processing runs locally in your browser."
     />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
-    <link rel="icon" href="/favicon.ico" sizes="32x32" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href={assetBase + "favicon.svg"} />
+    <link rel="icon" type="image/png" sizes="48x48" href={assetBase + "favicon-48.png"} />
+    <link rel="icon" type="image/png" sizes="32x32" href={assetBase + "favicon-32.png"} />
+    <link rel="icon" type="image/png" sizes="16x16" href={assetBase + "favicon-16.png"} />
+    <link rel="icon" href={assetBase + "favicon.ico"} sizes="32x32" />
+    <link rel="apple-touch-icon" sizes="180x180" href={assetBase + "apple-touch-icon.png"} />
     <script is:inline>
       (function () {
         let stored = null;

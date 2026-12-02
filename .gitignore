@@ -6,3 +6,8 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+*.log
+*.pem
+*.key
+.npmrc

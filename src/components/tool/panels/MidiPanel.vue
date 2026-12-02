@@ -101,9 +101,13 @@ function toToolError(e: unknown): { message: string; fix?: string } {
     : { message: e instanceof Error ? e.message : String(e) };
 }
 
+let readVersion = 0;
 async function readFile(picked: File) {
+  const version = ++readVersion;
+  flute.value?.stop();
   try {
     const buffer = await picked.arrayBuffer();
+    if (version !== readVersion) return;
     const parsed = parseMidi(new Uint8Array(buffer));
     file.value = parsed;
     fileName.value = picked.name;
@@ -112,6 +116,7 @@ async function readFile(picked: File) {
     showSimpleNotes.value = false;
     selectTrack(firstNoteTrackIndex(parsed));
   } catch (e) {
+    if (version !== readVersion) return;
     file.value = null;
     fileName.value = "";
     fileSize.value = 0;
@@ -127,6 +132,7 @@ function onFiles(files: File[]) {
 }
 
 function clearFile() {
+  readVersion++;
   file.value = null;
   fileName.value = "";
   fileSize.value = 0;

@@ -103,6 +103,7 @@ export function createPlayer({audioContext,rafProvider}:{
     load(s:Schedule){stop();schedule=s;},
     async play(i?:number){
       if(disposed || !schedule.events.length) return;
+      if(schedule.totalSec<=0){stop();status("finished");return;}
       silence(); const token=generation;
       if(!ctx){ctx=audioContext();master=ctx.createGain();master.gain.value=volume;
         master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);}
