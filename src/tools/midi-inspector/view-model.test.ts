@@ -179,3 +179,58 @@ it.each([3,4])("uses middle C %i for both outputs", middleC => {
   expect(vm.simplified.text).toBe("C"+middleC);
   expect(vm.simplified.pitches).toEqual([60]);
 });
+
+function deepFreeze<T>(obj: T): T {
+  if (obj && typeof obj === "object" && !Object.isFrozen(obj)) {
+    Object.freeze(obj);
+    for (const v of Object.values(obj as Record<string, unknown>)) deepFreeze(v);
+  }
+  return obj;
+}
+
+it("keeps frozen input unchanged, lets manual key beat detected, and is idempotent from original", () => {
+  const parsed = deepFreeze(
+    makeMidi([[
+      { kind: "keySignature", delta: 0, tick: 0, sharpsFlats: 0, minor: false, key: "C major" },
+      note(0, 60), note(1, 66),
+      off(96, 60), off(96, 66),
+      note(200, 61), off(296, 61),
+    ]]),
+  );
+
+  // Detected is C major, manual D major should make Smart mode move F#4 -> G4 instead of F4
+  const autoVm = buildInspectorViewModel({
+    parsed,
+    selectedTrack: 0,
+    showOctave: true,
+    layout: "multiline",
+    manualSourceKey: null,
+    mode: "smart",
+    octaveSteps: 0,
+  });
+  expect(autoVm.effectiveSourceKey).toBe("C major");
+  expect(autoVm.originalNotes.text).toBe("[C4 F#4]\nC#4");
+
+  const manualOnce = buildInspectorViewModel({
+    parsed,
+    selectedTrack: 0,
+    showOctave: true,
+    layout: "multiline",
+    manualSourceKey: "D major",
+    mode: "smart",
+    octaveSteps: 1,
+  });
+  const manualTwice = buildInspectorViewModel({
+    parsed,
+    selectedTrack: 0,
+    showOctave: true,
+    layout: "multiline",
+    manualSourceKey: "D major",
+    mode: "smart",
+    octaveSteps: 1,
+  });
+
+  expect(manualOnce.effectiveSourceKey).toBe("D major");
+  expect(manualOnce.simplified.text).toBe("[C5 G5]\nD5");
+  expect(manualTwice).toEqual(manualOnce);
+});
