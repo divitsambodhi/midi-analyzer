@@ -1,0 +1,120 @@
+---
+import "@/styles/global.css";
+import Toaster from "@/components/Toaster.vue";
+import MidiPanel from "@/components/tool/panels/MidiPanel.vue";
+import { meta } from "@/tools/midi-inspector/meta";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{meta.name}</title>
+    <meta name="description" content={meta.description} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/fonts/Geist-Variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/GeistMono-Variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script is:inline>
+      (function () {
+        const stored = localStorage.getItem("theme");
+        const dark = stored
+          ? stored === "dark"
+          : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.classList.toggle("dark", dark);
+      })();
+    </script>
+  </head>
+  <body class="min-h-screen flex flex-col bg-background text-foreground">
+    <header class="sticky top-0 z-30 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+      <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+        <span class="font-mono text-sm font-semibold tracking-tight">
+          <span class="text-primary">MIDI</span> Inspector
+        </span>
+        <button
+          id="theme-toggle"
+          type="button"
+          aria-label="Toggle theme"
+          class="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <svg
+            class="size-4 dark:hidden"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+          </svg>
+          <svg
+            class="hidden size-4 dark:block"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="border-b border-[color:var(--brand-hairline)] bg-[image:var(--brand-band)]">
+      <div class="mx-auto max-w-3xl px-4 pt-7 pb-8 lg:max-w-5xl xl:max-w-6xl">
+        <h1 class="text-3xl font-semibold tracking-tight">{meta.name}</h1>
+        <p class="mt-2 max-w-[68ch] text-muted-foreground">{meta.description}</p>
+      </div>
+    </div>
+
+    <main id="main-content" class="mx-auto w-full max-w-3xl flex-1 px-4 py-8 lg:max-w-5xl xl:max-w-6xl">
+      <MidiPanel client:load meta={meta} />
+    </main>
+
+    <footer class="border-t border-border/70 py-6 text-center text-xs text-muted-foreground">
+      <div class="mx-auto max-w-5xl px-4">
+        MIDI Inspector core adapted from{" "}
+        <a
+          href="https://github.com/pmaxhogan/tools"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="underline underline-offset-4 hover:text-foreground"
+        >
+          pmaxhogan/tools
+        </a>{" "}
+        (MIT License). Runs 100% locally in your browser.
+      </div>
+    </footer>
+
+    <Toaster client:idle />
+
+    <script is:inline>
+      document.addEventListener("click", (e) => {
+        if (!(e.target instanceof Element)) return;
+        if (e.target.closest("#theme-toggle")) {
+          const dark = document.documentElement.classList.toggle("dark");
+          localStorage.setItem("theme", dark ? "dark" : "light");
+        }
+      });
+    </script>
+  </body>
+</html>
